@@ -24,3 +24,32 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+/* Touch polish: remove the grey tap flash and the 300ms tap delay on anything
+   interactive, so drafting on iPad feels instant. */
+button,
+a,
+[role="button"],
+input,
+select,
+textarea,
+label {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+/* On touch devices, mobile Safari auto-zooms the page when you focus an input
+   smaller than 16px. Force 16px on coarse pointers to prevent that jump — the
+   search box and every settings field are otherwise text-sm (14px). */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+/* Respect the home-indicator safe area under the bottom tab bar. */
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}

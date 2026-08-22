@@ -1,0 +1,116 @@
+import type { NextRequest } from "next/server";
+import type { Player, Position, ScoringFormat } from "@/lib/types";
+import { getSleeperIndex, joinKey } from "@/lib/sleeper";
+
+// Proxies the Fantasy Football Calculator ADP API (free, no key) so the browser
+// never hits it directly (avoids CORS) and responses can be cached server-side.
+//
+// Upstream: https://fantasyfootballcalculator.com/api/v1/adp/{format}?teams={n}&year={yyyy}
+
+const VALID_FORMATS: ScoringFormat[] = ["standard", "ppr", "half-ppr", "2qb"];
+const VALID_TEAMS = new Set([8, 10, 12, 14]);
+
+// FFC uses "PK" for kickers; normalize to "K". Everything else passes through.
+function normalizePosition(raw: string): Position | null {
+  const p = raw?.toUpperCase();
+  if (p === "PK") return "K";
+  if (p === "QB" || p === "RB" || p === "WR" || p === "TE" || p === "K" || p === "DEF") {
+    return p;
+  }
+  return null;
+}
+
+interface FfcPlayer {
+  player_id: number | string;
+  name: string;
+  position: string;
+  team: string;
+  adp: number;
+  adp_formatted?: string;
+  times_drafted?: number;
+  high?: number;
+  low?: number;
+  stdev?: number;
+  bye?: number | string | null;
+}
+
+export async function GET(request: NextRequest) {
+  const params = request.nextUrl.searchParams;
+
+  const format = (params.get("format") ?? "ppr") as ScoringFormat;
+  const teams = Number(params.get("teams") ?? "12");
+  const year = Number(params.get("year") ?? new Date().getFullYear());
+
+  if (!VALID_FORMATS.includes(format)) {
+    return Response.json({ error: `Invalid format: ${format}` }, { status: 400 });
+  }
+  if (!VALID_TEAMS.has(teams)) {
+    return Response.json({ error: `Invalid teams: ${teams}` }, { status: 400 });
+  }
+
+  const upstream = `https://fantasyfootballcalculator.com/api/v1/adp/${format}?teams=${teams}&year=${year}`;
+
+  let res: Response;
+  try {
+    res = await fetch(upstream, {
+      headers: { Accept: "application/json" },
+      // Cache upstream for an hour; ADP shifts slowly relative to a draft.
+      next: { revalidate: 3600 },
+    });
+  } catch {
+    return Response.json({ error: "Failed to reach ADP provider" }, { status: 502 });
+  }
+
+  if (!res.ok) {
+    return Response.json(
+      { error: `ADP provider returned ${res.status}` },
+      { status: 502 },
+    );
+  }
+
+  const data = (await res.json()) as { players?: FfcPlayer[]; meta?: unknown };
+  const raw = Array.isArray(data.players) ? data.players : [];
+
+  // Normalize into partial Players; derived ranks/tiers/value are client-side.
+  type ApiPlayer = Omit<Player, "overallRank" | "posRank" | "tier" | "value">;
+  const players: ApiPlayer[] = raw
+    .map((p) => {
+      const position = normalizePosition(p.position);
+      if (!position) return null;
+      const byeNum = p.bye == null || p.bye === "" ? null : Number(p.bye);
+      return {
+        id: String(p.player_id),
+        name: p.name,
+        position,
+        team: p.team ?? "FA",
+        adp: Number(p.adp),
+        adpFormatted: p.adp_formatted ?? String(p.adp),
+        bye: Number.isFinite(byeNum as number) ? (byeNum as number) : null,
+        stdev: Number(p.stdev ?? 0),
+        high: Number(p.high ?? 0),
+        low: Number(p.low ?? 0),
+        timesDrafted: Number(p.times_drafted ?? 0),
+      };
+    })
+    .filter((p): p is ApiPlayer => p !== null)
+    .sort((a, b) => a.adp - b.adp);
+
+  // Best-effort Sleeper enrichment (injury status, headshot id, rookie flag).
+  // Never let it break the board.
+  try {
+    const index = await getSleeperIndex();
+    if (index.size > 0) {
+      for (const p of players) {
+        const hit = index.get(joinKey(p.name, p.position, p.team));
+        if (!hit) continue;
+        if (hit.injuryStatus) p.injuryStatus = hit.injuryStatus;
+        p.sleeperId = hit.sleeperId;
+        p.rookie = hit.rookie;
+      }
+    }
+  } catch {
+    // ignore — players simply carry no enrichment
+  }
+
+  return Response.json({ players, meta: data.meta ?? null });
+}

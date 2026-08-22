@@ -36,6 +36,9 @@ yarn-error.log*
 # vercel
 .vercel
 
+# personal draft-prep reference material (not needed to run the app)
+inspo/
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts

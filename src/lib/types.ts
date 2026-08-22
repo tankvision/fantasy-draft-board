@@ -1,0 +1,125 @@
+// Core domain types for the draft board.
+
+import type { ImportedSheet } from "@/lib/sheet";
+
+export type Position = "QB" | "RB" | "WR" | "TE" | "K" | "DEF";
+
+// Fantasy Football Calculator scoring formats (map directly to the API path).
+export type ScoringFormat = "standard" | "ppr" | "half-ppr" | "2qb";
+
+// Normalized injury status sourced from Sleeper enrichment.
+export type InjuryStatus =
+  | "Questionable"
+  | "Doubtful"
+  | "Out"
+  | "IR"
+  | "PUP"
+  | "Sus"
+  | "COV";
+
+// Categorical injury-risk rating sourced from an imported cheat sheet.
+export type InjuryRisk = "Low" | "Medium" | "High" | "VeryHigh";
+
+export const SCORING_LABELS: Record<ScoringFormat, string> = {
+  ppr: "PPR",
+  "half-ppr": "Half-PPR",
+  standard: "Standard",
+  "2qb": "Superflex / 2QB",
+};
+
+// A player after normalization + derived ranking fields.
+export interface Player {
+  id: string;
+  name: string;
+  position: Position;
+  team: string;
+  adp: number;
+  adpFormatted: string;
+  bye: number | null;
+  stdev: number;
+  high: number;
+  low: number;
+  timesDrafted: number;
+  injuryStatus?: InjuryStatus; // from Sleeper enrichment (best-effort)
+  sleeperId?: string; // Sleeper player id (for headshots)
+  rookie?: boolean; // years_exp === 0, or from imported sheet
+  overallRank: number; // 1-based rank across all players by ADP
+  posRank: number; // 1-based rank within position (e.g. WR5 -> 5)
+  tier: number; // tier within position, derived from ADP gaps
+  value: number; // ADP-based VBD: replacement ADP - player ADP (higher = better)
+
+  // Optional fields merged from an imported cheat sheet (best-effort by name).
+  sheetValue?: number;
+  sheetTier?: number;
+  sheetAdp?: number;
+  ecr?: number;
+  floor?: number;
+  avg?: number;
+  ceiling?: number;
+  injuryRisk?: InjuryRisk;
+}
+
+// Roster construction for a league.
+export interface RosterSlots {
+  QB: number;
+  RB: number;
+  WR: number;
+  TE: number;
+  FLEX: number; // RB/WR/TE
+  K: number;
+  DEF: number;
+  BENCH: number;
+}
+
+export interface LeagueSettings {
+  teams: number; // 8 | 10 | 12 | 14
+  format: ScoringFormat;
+  year: number;
+  myTeamSlot: number; // 1-based draft position
+  roster: RosterSlots;
+}
+
+// One made pick, in draft order. `teamIndex` is derived from snake order.
+export interface DraftPick {
+  playerId: string;
+  pickNumber: number; // 1-based overall pick
+  teamIndex: number; // 0-based team on the clock
+}
+
+// The mutable state of a single draft (persisted per profile).
+export interface DraftState {
+  picks: DraftPick[];
+  queue: string[]; // player ids, in the user's target order
+  sheet?: ImportedSheet | null; // imported cheat sheet for this league
+}
+
+export const EMPTY_DRAFT: DraftState = { picks: [], queue: [], sheet: null };
+
+// A saved, named league configuration with its own in-progress draft.
+export interface LeagueProfile {
+  id: string;
+  name: string;
+  settings: LeagueSettings;
+  draft: DraftState;
+}
+
+export const POSITIONS: Position[] = ["QB", "RB", "WR", "TE", "K", "DEF"];
+
+export const DEFAULT_ROSTER: RosterSlots = {
+  QB: 1,
+  RB: 2,
+  WR: 2,
+  TE: 1,
+  FLEX: 1,
+  K: 1,
+  DEF: 1,
+  BENCH: 6,
+};
+
+export const DEFAULT_SETTINGS: LeagueSettings = {
+  teams: 12,
+  format: "ppr",
+  year: new Date().getFullYear(),
+  myTeamSlot: 1,
+  roster: { ...DEFAULT_ROSTER },
+};
