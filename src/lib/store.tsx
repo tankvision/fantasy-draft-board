@@ -61,6 +61,10 @@ interface DraftContextValue {
   importSheet: (sheet: ImportedSheet) => void;
   clearSheet: () => void;
 
+  peekId: string | null; // player id shown in the peek modal (transient UI)
+  openPeek: (playerId: string) => void;
+  closePeek: () => void;
+
   profiles: LeagueProfile[];
   activeProfileId: string | null;
   saveProfile: (name: string) => void;
@@ -113,6 +117,7 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [peekId, setPeekId] = useState<string | null>(null);
 
   // Hydrate once, on mount.
   useEffect(() => {
@@ -286,6 +291,9 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
+  const openPeek = useCallback((playerId: string) => setPeekId(playerId), []);
+  const closePeek = useCallback(() => setPeekId(null), []);
+
   const saveProfile = useCallback(
     (name: string) => {
       setProfiles((prev) => {
@@ -357,6 +365,9 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
       sheetMatched,
       importSheet,
       clearSheet,
+      peekId,
+      openPeek,
+      closePeek,
       profiles,
       activeProfileId,
       saveProfile,
@@ -386,6 +397,9 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
       sheetMatched,
       importSheet,
       clearSheet,
+      peekId,
+      openPeek,
+      closePeek,
       profiles,
       activeProfileId,
       saveProfile,

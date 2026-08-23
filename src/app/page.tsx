@@ -12,6 +12,7 @@ import Queue from "@/components/Queue";
 import TargetCallout from "@/components/TargetCallout";
 import RunAlert from "@/components/RunAlert";
 import KeyboardHelp from "@/components/KeyboardHelp";
+import PlayerPeek from "@/components/PlayerPeek";
 
 type View = "board" | "grid";
 type MobileTab = "board" | "grid" | "target" | "queue" | "team";
@@ -178,6 +179,8 @@ function Board() {
       </div>
 
       <MobileTabBar active={mobileTab} onSelect={setMobileTab} />
+
+      <PlayerPeek />
     </div>
   );
 }

@@ -43,6 +43,21 @@ export interface Player {
   injuryStatus?: InjuryStatus; // from Sleeper enrichment (best-effort)
   sleeperId?: string; // Sleeper player id (for headshots)
   rookie?: boolean; // years_exp === 0, or from imported sheet
+
+  // Richer Sleeper detail for the "peek" view (all optional / best-effort).
+  age?: number;
+  height?: string; // as Sleeper provides (e.g. "72" inches or "6'0")
+  weight?: string; // as Sleeper provides (lbs)
+  college?: string;
+  yearsExp?: number;
+  jersey?: number;
+  depthChartOrder?: number; // 1 = starter
+  depthChartPosition?: string;
+  status?: string; // Active | Injured Reserve | PUP | …
+  injuryBodyPart?: string;
+  injuryNotes?: string;
+  injuryStartDate?: string;
+  newsUpdated?: number; // ms timestamp of last Sleeper news update
   overallRank: number; // 1-based rank across all players by ADP
   posRank: number; // 1-based rank within position (e.g. WR5 -> 5)
   tier: number; // tier within position, derived from ADP gaps

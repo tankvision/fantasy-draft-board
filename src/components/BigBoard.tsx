@@ -58,6 +58,7 @@ function PlayerCard({
   projRanges,
   onDraft,
   onQueue,
+  onPeek,
 }: {
   player: Player;
   selected: boolean;
@@ -68,6 +69,7 @@ function PlayerCard({
   projRanges: ProjRanges;
   onDraft: (id: string) => void;
   onQueue: (id: string) => void;
+  onPeek: (id: string) => void;
 }) {
   const style = POSITION_STYLES[player.position];
   const injury = player.injuryStatus ? INJURY_STYLES[player.injuryStatus] : null;
@@ -186,6 +188,14 @@ function PlayerCard({
         )}
       </button>
       <button
+        onClick={() => onPeek(player.id)}
+        className="shrink-0 rounded p-2 text-base leading-none text-zinc-300 transition hover:text-sky-500 active:scale-90 active:text-sky-500 dark:text-zinc-600"
+        title="Player details"
+        aria-label={`Details for ${player.name}`}
+      >
+        ⓘ
+      </button>
+      <button
         onClick={() => onQueue(player.id)}
         className={`shrink-0 rounded p-2 text-lg leading-none transition active:scale-90 ${
           queued
@@ -211,6 +221,7 @@ export default function BigBoard() {
     sheet,
     draftPlayer,
     toggleQueue,
+    openPeek,
     undo,
     loading,
     error,
@@ -443,6 +454,7 @@ export default function BigBoard() {
                   projRanges={projRanges}
                   onDraft={draftPlayer}
                   onQueue={toggleQueue}
+                  onPeek={openPeek}
                 />
               </div>
             );

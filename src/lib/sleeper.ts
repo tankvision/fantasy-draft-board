@@ -51,12 +51,46 @@ interface SleeperPlayer {
   team?: string | null;
   injury_status?: string | null;
   years_exp?: number | null;
+  age?: number | null;
+  height?: string | null;
+  weight?: string | null;
+  college?: string | null;
+  number?: number | null;
+  depth_chart_order?: number | null;
+  depth_chart_position?: string | null;
+  status?: string | null;
+  injury_body_part?: string | null;
+  injury_notes?: string | null;
+  injury_start_date?: string | null;
+  news_updated?: number | null;
 }
 
 export interface SleeperEntry {
   sleeperId: string;
   injuryStatus?: InjuryStatus;
   rookie: boolean;
+  // Richer detail for the player "peek" view (all best-effort / optional).
+  age?: number;
+  height?: string;
+  weight?: string;
+  college?: string;
+  yearsExp?: number;
+  jersey?: number;
+  depthChartOrder?: number;
+  depthChartPosition?: string;
+  status?: string;
+  injuryBodyPart?: string;
+  injuryNotes?: string;
+  injuryStartDate?: string;
+  newsUpdated?: number;
+}
+
+// Drop nullish/empty values so we never attach empty strings onto players.
+function str(v: unknown): string | undefined {
+  return typeof v === "string" && v.trim() !== "" ? v.trim() : undefined;
+}
+function num(v: unknown): number | undefined {
+  return typeof v === "number" && Number.isFinite(v) ? v : undefined;
 }
 
 const FANTASY_POSITIONS = new Set(["QB", "RB", "WR", "TE", "K", "DEF"]);
@@ -77,6 +111,19 @@ function buildIndex(
       sleeperId: id,
       injuryStatus: normalizeInjury(p.injury_status),
       rookie: p.years_exp === 0,
+      age: num(p.age),
+      height: str(p.height),
+      weight: str(p.weight),
+      college: str(p.college),
+      yearsExp: num(p.years_exp),
+      jersey: num(p.number),
+      depthChartOrder: num(p.depth_chart_order),
+      depthChartPosition: str(p.depth_chart_position),
+      status: str(p.status),
+      injuryBodyPart: str(p.injury_body_part),
+      injuryNotes: str(p.injury_notes),
+      injuryStartDate: str(p.injury_start_date),
+      newsUpdated: num(p.news_updated),
     };
     if (position === "DEF") {
       if (p.team) index.set(joinKey("", "DEF", p.team), entry);

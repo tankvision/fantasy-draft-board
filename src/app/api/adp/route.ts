@@ -106,6 +106,20 @@ export async function GET(request: NextRequest) {
         if (hit.injuryStatus) p.injuryStatus = hit.injuryStatus;
         p.sleeperId = hit.sleeperId;
         p.rookie = hit.rookie;
+        // Richer detail for the peek view (only set when present).
+        p.age = hit.age;
+        p.height = hit.height;
+        p.weight = hit.weight;
+        p.college = hit.college;
+        p.yearsExp = hit.yearsExp;
+        p.jersey = hit.jersey;
+        p.depthChartOrder = hit.depthChartOrder;
+        p.depthChartPosition = hit.depthChartPosition;
+        p.status = hit.status;
+        p.injuryBodyPart = hit.injuryBodyPart;
+        p.injuryNotes = hit.injuryNotes;
+        p.injuryStartDate = hit.injuryStartDate;
+        p.newsUpdated = hit.newsUpdated;
       }
     }
   } catch {

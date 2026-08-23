@@ -8,7 +8,7 @@ import { teamOnClock } from "@/lib/snake";
 import PlayerAvatar from "@/components/PlayerAvatar";
 
 export default function DraftGrid() {
-  const { settings, picks, players, currentPick } = useDraft();
+  const { settings, picks, players, currentPick, openPeek } = useDraft();
   const { teams, roster, myTeamSlot } = settings;
 
   const byId = useMemo(() => {
@@ -95,34 +95,38 @@ export default function DraftGrid() {
                       : null;
                     return (
                       <td key={col} className="p-0.5">
-                        <div
-                          className={`flex h-9 items-center gap-1 rounded px-1 py-0.5 leading-tight ${
-                            player
-                              ? style!.badge
-                              : isCurrent
+                        {player ? (
+                          <button
+                            onClick={() => openPeek(player.id)}
+                            title={`Details for ${player.name}`}
+                            className={`flex h-9 w-full items-center gap-1 rounded px-1 py-0.5 text-left leading-tight transition active:scale-[0.97] ${style!.badge}`}
+                          >
+                            <PlayerAvatar player={player} size={22} />
+                            <span className="min-w-0">
+                              <span className="block truncate font-medium">
+                                {player.name}
+                              </span>
+                              <span className="block truncate opacity-70">
+                                {player.position} · {player.team}
+                                {player.bye ? ` · B${player.bye}` : ""}
+                              </span>
+                            </span>
+                          </button>
+                        ) : (
+                          <div
+                            className={`flex h-9 items-center gap-1 rounded px-1 py-0.5 leading-tight ${
+                              isCurrent
                                 ? "border border-dashed border-emerald-400 bg-emerald-50 dark:bg-emerald-950/30"
                                 : "bg-zinc-50 dark:bg-zinc-950/40"
-                          }`}
-                        >
-                          {player ? (
-                            <>
-                              <PlayerAvatar player={player} size={22} />
-                              <span className="min-w-0">
-                                <span className="block truncate font-medium">
-                                  {player.name}
-                                </span>
-                                <span className="block truncate opacity-70">
-                                  {player.position} · {player.team}
-                                  {player.bye ? ` · B${player.bye}` : ""}
-                                </span>
+                            }`}
+                          >
+                            {isCurrent ? (
+                              <span className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                                on the clock
                               </span>
-                            </>
-                          ) : isCurrent ? (
-                            <span className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
-                              on the clock
-                            </span>
-                          ) : null}
-                        </div>
+                            ) : null}
+                          </div>
+                        )}
                       </td>
                     );
                   })}

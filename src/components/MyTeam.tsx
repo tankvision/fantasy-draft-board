@@ -42,7 +42,7 @@ function slotAccepts(type: SlotType, pos: Position): boolean {
 }
 
 export default function MyTeam() {
-  const { settings, picks, players } = useDraft();
+  const { settings, picks, players, openPeek } = useDraft();
 
   const byId = useMemo(() => {
     const m = new Map<string, Player>();
@@ -146,7 +146,11 @@ export default function MyTeam() {
                 {slot.label}
               </span>
               {slot.player ? (
-                <>
+                <button
+                  onClick={() => openPeek(slot.player!.id)}
+                  className="flex min-w-0 flex-1 items-center gap-2 rounded text-left transition active:scale-[0.98]"
+                  title={`Details for ${slot.player.name}`}
+                >
                   <PlayerAvatar player={slot.player} size={22} />
                   <span
                     className={`shrink-0 rounded px-1 py-0.5 text-[10px] font-semibold ${style!.badge}`}
@@ -159,7 +163,7 @@ export default function MyTeam() {
                   <span className="shrink-0 text-xs text-zinc-400">
                     {slot.player.team}
                   </span>
-                </>
+                </button>
               ) : (
                 <span className="flex-1 text-xs italic text-zinc-400">empty</span>
               )}
