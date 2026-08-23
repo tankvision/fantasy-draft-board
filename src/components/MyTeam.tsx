@@ -2,47 +2,13 @@
 
 import { useMemo } from "react";
 import { useDraft } from "@/lib/store";
-import type { Player, Position, RosterSlots } from "@/lib/types";
+import type { Player } from "@/lib/types";
 import { POSITION_STYLES } from "@/lib/ui";
+import { assignStarters, byeConflicts, findHandcuffs } from "@/lib/roster";
 import PlayerAvatar from "@/components/PlayerAvatar";
 
-const FLEX_ELIGIBLE: Position[] = ["RB", "WR", "TE"];
-
-type SlotType = Position | "FLEX" | "BENCH";
-
-interface FilledSlot {
-  label: string;
-  type: SlotType;
-  player: Player | null;
-}
-
-// Expand roster counts into an ordered list of individual starter/bench slots.
-function buildSlots(roster: RosterSlots): { type: SlotType; label: string }[] {
-  const out: { type: SlotType; label: string }[] = [];
-  const push = (type: SlotType, count: number) => {
-    for (let i = 0; i < count; i++) {
-      out.push({ type, label: count > 1 ? `${type}${i + 1}` : type });
-    }
-  };
-  push("QB", roster.QB);
-  push("RB", roster.RB);
-  push("WR", roster.WR);
-  push("TE", roster.TE);
-  push("FLEX", roster.FLEX);
-  push("K", roster.K);
-  push("DEF", roster.DEF);
-  push("BENCH", roster.BENCH);
-  return out;
-}
-
-function slotAccepts(type: SlotType, pos: Position): boolean {
-  if (type === "BENCH") return true;
-  if (type === "FLEX") return FLEX_ELIGIBLE.includes(pos);
-  return type === pos;
-}
-
 export default function MyTeam() {
-  const { settings, picks, players, openPeek } = useDraft();
+  const { settings, picks, players, draftedIds, openPeek } = useDraft();
 
   const byId = useMemo(() => {
     const m = new Map<string, Player>();
@@ -61,43 +27,16 @@ export default function MyTeam() {
     [picks, myTeamIndex, byId],
   );
 
-  const { filled, needs } = useMemo(() => {
-    const slots = buildSlots(settings.roster);
-    const filledSlots: FilledSlot[] = slots.map((s) => ({ ...s, player: null }));
-    // Greedy: place each player (draft order) into the first open matching
-    // starter slot; overflow lands on the bench.
-    for (const player of myPlayers) {
-      let placed = false;
-      for (const slot of filledSlots) {
-        if (
-          slot.type !== "BENCH" &&
-          slot.player === null &&
-          slotAccepts(slot.type, player.position)
-        ) {
-          slot.player = player;
-          placed = true;
-          break;
-        }
-      }
-      if (!placed) {
-        const bench = filledSlots.find(
-          (s) => s.type === "BENCH" && s.player === null,
-        );
-        if (bench) bench.player = player;
-      }
-    }
-    // Remaining unfilled starter slots = positional needs.
-    const needMap = new Map<string, number>();
-    for (const slot of filledSlots) {
-      if (slot.type !== "BENCH" && slot.player === null) {
-        needMap.set(slot.type, (needMap.get(slot.type) ?? 0) + 1);
-      }
-    }
-    return {
-      filled: filledSlots,
-      needs: [...needMap.entries()].map(([type, count]) => ({ type, count })),
-    };
-  }, [myPlayers, settings.roster]);
+  const { all, starters, needs } = useMemo(
+    () => assignStarters(myPlayers, settings.roster),
+    [myPlayers, settings.roster],
+  );
+
+  const conflicts = useMemo(() => byeConflicts(starters), [starters]);
+  const handcuffs = useMemo(
+    () => findHandcuffs(myPlayers, players, draftedIds),
+    [myPlayers, players, draftedIds],
+  );
 
   return (
     <section className="flex flex-col rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
@@ -132,8 +71,70 @@ export default function MyTeam() {
         )}
       </div>
 
+      {/* Bye-week conflicts */}
+      {conflicts.length > 0 && (
+        <div className="border-b border-zinc-200 p-3 dark:border-zinc-800">
+          <p className="mb-1.5 text-xs font-medium uppercase tracking-wide text-zinc-400">
+            Bye conflicts
+          </p>
+          <div className="flex flex-col gap-1">
+            {conflicts.map((c) => (
+              <div
+                key={c.week}
+                className={`rounded-md px-2 py-1 text-xs ${
+                  c.severity === "high"
+                    ? "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300"
+                    : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                }`}
+              >
+                ⚠ Wk {c.week}: {c.players.length} starters —{" "}
+                {c.players
+                  .map((p) => `${p.name.split(" ").slice(-1)[0]} (${p.position})`)
+                  .join(", ")}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Handcuffs for rostered RBs */}
+      {handcuffs.length > 0 && (
+        <div className="border-b border-zinc-200 p-3 dark:border-zinc-800">
+          <p className="mb-1.5 text-xs font-medium uppercase tracking-wide text-zinc-400">
+            Handcuffs
+          </p>
+          <div className="flex flex-col gap-1">
+            {handcuffs.map((h) => (
+              <div
+                key={h.starter.id}
+                className="flex items-center gap-1.5 text-xs"
+              >
+                <span className="shrink-0 text-zinc-400">
+                  {h.starter.name.split(" ").slice(-1)[0]} →
+                </span>
+                <button
+                  onClick={() => openPeek(h.handcuff.id)}
+                  className="min-w-0 truncate font-medium text-zinc-700 hover:underline dark:text-zinc-200"
+                >
+                  {h.handcuff.name}
+                </button>
+                <span
+                  className={`shrink-0 rounded px-1 py-0.5 text-[10px] font-semibold ${
+                    h.available
+                      ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+                      : "bg-zinc-200 text-zinc-500 dark:bg-zinc-800"
+                  }`}
+                >
+                  {h.available ? "available" : "taken"}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="flex flex-col gap-1 p-2">
-        {filled.map((slot, i) => {
+        {all.map((slot, i) => {
           const style = slot.player
             ? POSITION_STYLES[slot.player.position]
             : null;

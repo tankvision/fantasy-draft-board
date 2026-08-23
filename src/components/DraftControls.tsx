@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { useDraft } from "@/lib/store";
 import type { Player } from "@/lib/types";
 import { nextPickForTeam, roundAndSlot } from "@/lib/snake";
+import { gradePick } from "@/lib/pickGrade";
 
 export default function DraftControls() {
   const { settings, picks, currentPick, onClockTeam, undo, resetDraft, players } =
@@ -63,9 +64,26 @@ export default function DraftControls() {
       )}
 
       {lastPlayer && (
-        <div className="hidden text-xs text-zinc-500 sm:block">
-          Last: <span className="font-medium">{lastPlayer.name}</span> → Team{" "}
-          {lastPick.teamIndex + 1}
+        <div className="hidden items-center gap-1.5 text-xs text-zinc-500 sm:flex">
+          <span>
+            Last: <span className="font-medium">{lastPlayer.name}</span> → Team{" "}
+            {lastPick.teamIndex + 1}
+          </span>
+          {(() => {
+            const g = gradePick(lastPlayer.adp, lastPick.pickNumber);
+            if (g.kind === "fair") return null;
+            return (
+              <span
+                className={`rounded px-1 py-0.5 text-[10px] font-bold ${
+                  g.kind === "steal"
+                    ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+                    : "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300"
+                }`}
+              >
+                {g.kind === "steal" ? `steal +${g.delta}` : `reach ${g.delta}`}
+              </span>
+            );
+          })()}
         </div>
       )}
 

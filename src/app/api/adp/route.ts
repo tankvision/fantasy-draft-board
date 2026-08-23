@@ -1,6 +1,12 @@
 import type { NextRequest } from "next/server";
 import type { Player, Position, ScoringFormat } from "@/lib/types";
 import { getSleeperIndex, joinKey } from "@/lib/sleeper";
+import {
+  getProjections,
+  getSeasonStats,
+  pointsFor,
+  posRankFor,
+} from "@/lib/stats";
 
 // Proxies the Fantasy Football Calculator ADP API (free, no key) so the browser
 // never hits it directly (avoids CORS) and responses can be cached server-side.
@@ -124,6 +130,35 @@ export async function GET(request: NextRequest) {
     }
   } catch {
     // ignore — players simply carry no enrichment
+  }
+
+  // Best-effort production stats (last season) + projections (this season),
+  // joined by Sleeper id. Team defenses are keyed `TEAM_XXX` in the stat feeds.
+  try {
+    const [lastStats, proj] = await Promise.all([
+      getSeasonStats(year - 1),
+      getProjections(year),
+    ]);
+    if (lastStats.size > 0 || proj.size > 0) {
+      for (const p of players) {
+        if (!p.sleeperId) continue;
+        const statKey =
+          p.position === "DEF" ? `TEAM_${p.team.toUpperCase()}` : p.sleeperId;
+        const last = lastStats.get(statKey);
+        if (last) {
+          p.lastPts = pointsFor(last, format);
+          p.lastGames = last.gp;
+          p.lastPosRank = posRankFor(last, format);
+        }
+        const pr = proj.get(statKey);
+        if (pr) {
+          p.projPts = pointsFor(pr, format);
+          p.projGames = pr.gp;
+        }
+      }
+    }
+  } catch {
+    // ignore — players simply carry no stats
   }
 
   return Response.json({ players, meta: data.meta ?? null });

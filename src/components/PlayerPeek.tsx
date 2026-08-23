@@ -8,7 +8,13 @@ import {
   INJURY_STYLES,
   POSITION_STYLES,
 } from "@/lib/ui";
+import { assignStarters, depthChartLabel } from "@/lib/roster";
 import PlayerAvatar from "@/components/PlayerAvatar";
+
+function ppg(pts: number | undefined, games: number | undefined): string | undefined {
+  if (pts === undefined || !games) return undefined;
+  return (pts / games).toFixed(1);
+}
 
 // "2d ago" / "5h ago" / "just now" from a ms timestamp.
 function relativeTime(ms: number): string {
@@ -82,12 +88,29 @@ function Section({
 }
 
 export default function PlayerPeek() {
-  const { peekId, closePeek, players } = useDraft();
+  const { peekId, closePeek, players, picks, settings } = useDraft();
 
   const player = useMemo(
     () => (peekId ? players.find((p) => p.id === peekId) ?? null : null),
     [peekId, players],
   );
+
+  const depthLabel = useMemo(
+    () => (player ? depthChartLabel(player, players) : undefined),
+    [player, players],
+  );
+
+  // How many of my starters already share this player's bye week.
+  const byeStack = useMemo(() => {
+    if (!player?.bye) return 0;
+    const byId = new Map(players.map((p) => [p.id, p]));
+    const mine = picks
+      .filter((p) => p.teamIndex === settings.myTeamSlot - 1)
+      .map((p) => byId.get(p.playerId))
+      .filter((p): p is Player => Boolean(p));
+    const { starters } = assignStarters(mine, settings.roster);
+    return starters.filter((s) => s.player?.bye === player.bye).length;
+  }, [player, players, picks, settings]);
 
   // Close on Escape while open.
   useEffect(() => {
@@ -149,6 +172,11 @@ export default function PlayerPeek() {
               </span>
               {player.bye ? <span>Bye {player.bye}</span> : null}
             </div>
+            {depthLabel && (
+              <p className="mt-1 truncate text-xs text-zinc-500">
+                📋 {depthLabel}
+              </p>
+            )}
           </div>
           <button
             onClick={closePeek}
@@ -192,6 +220,13 @@ export default function PlayerPeek() {
             </div>
           )}
 
+          {/* Bye-stack heads-up */}
+          {byeStack >= 2 && (
+            <div className="mx-4 mb-1 mt-1 rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+              ⚠ Bye {player.bye} — you already start {byeStack} that week
+            </div>
+          )}
+
           {/* Draft market */}
           <Section title="Draft market">
             <div className="grid grid-cols-3 gap-3">
@@ -222,6 +257,50 @@ export default function PlayerPeek() {
                 value={player.timesDrafted || undefined}
               />
             </div>
+          </Section>
+
+          {/* Production — last season actual + this season projection */}
+          <Section title="Production">
+            {player.lastPts !== undefined || player.projPts !== undefined ? (
+              <div className="flex flex-col gap-3">
+                {player.lastPts !== undefined && (
+                  <div>
+                    <p className="mb-1 text-[10px] font-medium uppercase tracking-wide text-zinc-400">
+                      {settings.year - 1} actual
+                    </p>
+                    <div className="grid grid-cols-4 gap-3">
+                      <Stat label="PPG" value={ppg(player.lastPts, player.lastGames)} />
+                      <Stat label="Games" value={player.lastGames} />
+                      <Stat label="Points" value={Math.round(player.lastPts)} />
+                      <Stat
+                        label="Finish"
+                        value={
+                          player.lastPosRank
+                            ? `${player.position}${player.lastPosRank}`
+                            : undefined
+                        }
+                      />
+                    </div>
+                  </div>
+                )}
+                {player.projPts !== undefined && (
+                  <div>
+                    <p className="mb-1 text-[10px] font-medium uppercase tracking-wide text-zinc-400">
+                      {settings.year} projected
+                    </p>
+                    <div className="grid grid-cols-4 gap-3">
+                      <Stat label="PPG" value={ppg(player.projPts, player.projGames)} />
+                      <Stat label="Games" value={player.projGames} />
+                      <Stat label="Points" value={Math.round(player.projPts)} />
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="text-sm text-zinc-400">
+                {player.rookie ? "No NFL history yet." : "No production data."}
+              </p>
+            )}
           </Section>
 
           {/* Your sheet — only when a cheat sheet supplied these */}
@@ -263,14 +342,6 @@ export default function PlayerPeek() {
                 }
               />
               <Stat label="College" value={player.college} />
-              <Stat
-                label="Depth chart"
-                value={
-                  player.depthChartOrder
-                    ? `${player.depthChartPosition ?? player.position}${player.depthChartOrder}`
-                    : undefined
-                }
-              />
             </div>
           </Section>
         </div>

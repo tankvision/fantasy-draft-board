@@ -11,6 +11,7 @@ import {
 } from "@/lib/ui";
 import { nextPickForTeam } from "@/lib/snake";
 import { survivalProbability } from "@/lib/projection";
+import { handcuffTargets } from "@/lib/roster";
 import PlayerAvatar from "@/components/PlayerAvatar";
 
 type Filter = "ALL" | Position;
@@ -56,6 +57,7 @@ function PlayerCard({
   valueRank,
   showProj,
   projRanges,
+  isHandcuff,
   onDraft,
   onQueue,
   onPeek,
@@ -67,6 +69,7 @@ function PlayerCard({
   valueRank: number;
   showProj: boolean;
   projRanges: ProjRanges;
+  isHandcuff: boolean;
   onDraft: (id: string) => void;
   onQueue: (id: string) => void;
   onPeek: (id: string) => void;
@@ -132,6 +135,14 @@ function PlayerCard({
                 className={`inline-flex h-2 w-2 shrink-0 rounded-full ${risk.dot}`}
                 title={`Injury risk: ${risk.label}`}
               />
+            )}
+            {isHandcuff && (
+              <span
+                className="shrink-0 rounded bg-teal-100 px-1 text-[10px] font-bold text-teal-700 dark:bg-teal-950 dark:text-teal-300"
+                title="Handcuff to one of your RBs"
+              >
+                🔗
+              </span>
             )}
           </span>
           <span className="block truncate text-xs text-zinc-500">
@@ -219,6 +230,7 @@ export default function BigBoard() {
     onClockTeam,
     settings,
     sheet,
+    picks,
     draftPlayer,
     toggleQueue,
     openPeek,
@@ -235,6 +247,17 @@ export default function BigBoard() {
   const searchRef = useRef<HTMLInputElement>(null);
 
   const queuedSet = useMemo(() => new Set(queue), [queue]);
+
+  // Available backups to my rostered RBs — flagged with a 🔗 on the board.
+  const hcTargets = useMemo(() => {
+    const myTeamIndex = settings.myTeamSlot - 1;
+    const byId = new Map(players.map((p) => [p.id, p]));
+    const mine = picks
+      .filter((p) => p.teamIndex === myTeamIndex)
+      .map((p) => byId.get(p.playerId))
+      .filter((p): p is Player => Boolean(p));
+    return handcuffTargets(mine, players, draftedIds);
+  }, [players, picks, settings.myTeamSlot, draftedIds]);
   const hasProj = useMemo(
     () => players.some((p) => p.avg !== undefined),
     [players],
@@ -452,6 +475,7 @@ export default function BigBoard() {
                   valueRank={valueRankMap.get(p.id) ?? p.overallRank}
                   showProj={showProj}
                   projRanges={projRanges}
+                  isHandcuff={hcTargets.has(p.id)}
                   onDraft={draftPlayer}
                   onQueue={toggleQueue}
                   onPeek={openPeek}
