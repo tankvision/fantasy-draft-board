@@ -12,14 +12,16 @@ import Queue from "@/components/Queue";
 import TargetCallout from "@/components/TargetCallout";
 import RunAlert from "@/components/RunAlert";
 import KeyboardHelp from "@/components/KeyboardHelp";
+import PositionalValue from "@/components/PositionalValue";
 import PlayerPeek from "@/components/PlayerPeek";
 
-type View = "board" | "grid";
-type MobileTab = "board" | "grid" | "target" | "queue" | "team";
+type View = "board" | "grid" | "value";
+type MobileTab = "board" | "grid" | "value" | "target" | "queue" | "team";
 
 const MOBILE_TABS: { id: MobileTab; label: string; icon: string }[] = [
   { id: "board", label: "Board", icon: "📋" },
   { id: "grid", label: "Grid", icon: "🗂️" },
+  { id: "value", label: "Value", icon: "📊" },
   { id: "target", label: "Target", icon: "🎯" },
   { id: "queue", label: "Queue", icon: "⭐" },
   { id: "team", label: "My Team", icon: "🏈" },
@@ -103,6 +105,16 @@ function Board() {
             >
               Draft Grid
             </button>
+            <button
+              onClick={() => setView("value")}
+              className={`px-3 py-1.5 text-sm font-medium transition ${
+                view === "value"
+                  ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900"
+                  : "bg-white text-zinc-600 hover:bg-zinc-100 dark:bg-zinc-900 dark:text-zinc-400"
+              }`}
+            >
+              Pos Value
+            </button>
           </div>
           <button
             onClick={() => setShowSettings((s) => !s)}
@@ -145,6 +157,15 @@ function Board() {
           } ${view === "grid" ? "lg:flex" : "lg:hidden"}`}
         >
           <DraftGrid />
+        </div>
+
+        {/* PositionalValue: narrow when tab=value, wide when view=value */}
+        <div
+          className={`min-h-0 flex-1 flex-col ${
+            mobileTab === "value" ? "flex" : "hidden"
+          } ${view === "value" ? "lg:flex" : "lg:hidden"}`}
+        >
+          <PositionalValue />
         </div>
 
         {/* Narrow-only sidebar panels (each its own tab); hidden on lg. */}
