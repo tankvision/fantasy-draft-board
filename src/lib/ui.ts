@@ -109,3 +109,24 @@ export function shadeFraction(value: number, min: number, max: number): number {
   if (max <= min) return 0.5;
   return Math.min(1, Math.max(0, (value - min) / (max - min)));
 }
+
+// Team-context badges (new staff, QB change, projected volume shift).
+// Kept as complete static strings so the Tailwind compiler always sees them.
+export const TEAM_SIGNAL_STYLES = {
+  run: {
+    label: "RUN↓",
+    cls: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
+  },
+  pass: {
+    label: "PASS↑",
+    cls: "bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300",
+  },
+  rookieQb: {
+    label: "QB-R",
+    cls: "bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300",
+  },
+  newQb: {
+    label: "QB-N",
+    cls: "bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300",
+  },
+} as const;

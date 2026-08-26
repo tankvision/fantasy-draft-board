@@ -9,6 +9,7 @@ import {
   POSITION_STYLES,
 } from "@/lib/ui";
 import { assignStarters, depthChartLabel } from "@/lib/roster";
+import { badgesForPlayer } from "@/lib/teamSignals";
 import PlayerAvatar from "@/components/PlayerAvatar";
 
 function ppg(pts: number | undefined, games: number | undefined): string | undefined {
@@ -88,7 +89,8 @@ function Section({
 }
 
 export default function PlayerPeek() {
-  const { peekId, closePeek, players, picks, settings } = useDraft();
+  const { peekId, closePeek, players, picks, settings, teamSignals } =
+    useDraft();
 
   const player = useMemo(
     () => (peekId ? players.find((p) => p.id === peekId) ?? null : null),
@@ -135,6 +137,9 @@ export default function PlayerPeek() {
     player.ecr !== undefined ||
     risk !== null;
   const height = formatHeight(player.height);
+  // Reuses the board's scoping so the peek agrees with the badges: no team
+  // context on a kicker or defense.
+  const teamContext = badgesForPlayer(player, teamSignals).signal;
 
   return (
     <div
@@ -154,8 +159,8 @@ export default function PlayerPeek() {
                 {player.name}
               </h2>
               {player.rookie && (
-                <span className="shrink-0 rounded bg-indigo-100 px-1 text-[10px] font-bold text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
-                  R
+                <span className="shrink-0 rounded bg-indigo-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                  ROOKIE
                 </span>
               )}
             </div>
@@ -204,9 +209,11 @@ export default function PlayerPeek() {
                   {player.injuryBodyPart ? ` — ${player.injuryBodyPart}` : ""}
                 </span>
               </div>
-              {player.injuryNotes && (
+              {/* ESPN's reporter line is fresher and more specific than
+                  Sleeper's note, so it leads when both are present. */}
+              {(player.injuryComment ?? player.injuryNotes) && (
                 <p className="mt-1.5 text-sm text-zinc-700 dark:text-zinc-200">
-                  {player.injuryNotes}
+                  {player.injuryComment ?? player.injuryNotes}
                 </p>
               )}
               <div className="mt-1.5 flex flex-wrap gap-x-3 text-xs text-zinc-500">
@@ -217,6 +224,20 @@ export default function PlayerPeek() {
                   <span>Updated {relativeTime(player.newsUpdated)}</span>
                 )}
               </div>
+            </div>
+          )}
+
+          {/* Latest report for a player who is NOT flagged hurt. ESPN files
+              these for healthy players too ("returned to full practice"),
+              which is exactly the kind of thing you want mid-draft. */}
+          {!hasInjury(player) && player.injuryComment && (
+            <div className="mx-4 mb-1 rounded-lg bg-zinc-50 p-3 dark:bg-zinc-800/50">
+              <p className="text-[10px] font-medium uppercase tracking-wide text-zinc-400">
+                Latest report
+              </p>
+              <p className="mt-1 text-sm text-zinc-700 dark:text-zinc-200">
+                {player.injuryComment}
+              </p>
             </div>
           )}
 
@@ -273,6 +294,14 @@ export default function PlayerPeek() {
                       <Stat label="Games" value={player.lastGames} />
                       <Stat label="Points" value={Math.round(player.lastPts)} />
                       <Stat
+                        label="Snap %"
+                        value={
+                          player.snapShare !== undefined
+                            ? `${Math.round(player.snapShare * 100)}%`
+                            : undefined
+                        }
+                      />
+                      <Stat
                         label="Finish"
                         value={
                           player.lastPosRank
@@ -302,6 +331,100 @@ export default function PlayerPeek() {
               </p>
             )}
           </Section>
+
+          {/* Team context — new staff, who calls plays, projected volume, and
+              the QB situation. Hidden entirely when the league year doesn't
+              match the curated snapshot (see teamSignals' season guard). */}
+          {teamContext && (
+            <Section title="Team context">
+              <div className="flex flex-col gap-2 text-sm">
+                {teamContext.newHC && (
+                  <p className="text-zinc-700 dark:text-zinc-200">
+                    <span className="text-zinc-400">New HC</span>{" "}
+                    {teamContext.newHC.name}
+                    {teamContext.playCaller === "HC" && (
+                      <span className="ml-1 text-xs text-zinc-400">
+                        · calls plays
+                      </span>
+                    )}
+                  </p>
+                )}
+                {teamContext.newOC && (
+                  <p className="text-zinc-700 dark:text-zinc-200">
+                    <span className="text-zinc-400">New OC</span>{" "}
+                    {teamContext.newOC.name}
+                    {teamContext.playCaller === "OC" && (
+                      <span className="ml-1 text-xs text-zinc-400">
+                        · calls plays
+                      </span>
+                    )}
+                  </p>
+                )}
+
+                {teamContext.deltaPass !== undefined && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <Stat
+                      label="Pass rate"
+                      value={
+                        <>
+                          {teamContext.pass2025}% → {teamContext.pass2026}%
+                          <span
+                            className={`ml-1 text-xs ${
+                              teamContext.deltaPass < 0
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : "text-sky-600 dark:text-sky-400"
+                            }`}
+                          >
+                            {teamContext.deltaPass > 0 ? "+" : ""}
+                            {teamContext.deltaPass}pp
+                          </span>
+                        </>
+                      }
+                    />
+                    <Stat
+                      label="Plays / game"
+                      value={
+                        teamContext.plays2026 !== undefined ? (
+                          <>
+                            {teamContext.plays2025} → {teamContext.plays2026}
+                          </>
+                        ) : undefined
+                      }
+                    />
+                  </div>
+                )}
+
+                {teamContext.qbStarter && (
+                  <p className="text-zinc-700 dark:text-zinc-200">
+                    <span className="text-zinc-400">QB</span>{" "}
+                    {teamContext.qbStarter.name}
+                    {teamContext.qbStatus === "rookie" && (
+                      <span className="ml-1 text-xs font-medium text-indigo-600 dark:text-indigo-400">
+                        · rookie starter
+                      </span>
+                    )}
+                    {teamContext.qbStatus === "new" && (
+                      <span className="ml-1 text-xs font-medium text-violet-600 dark:text-violet-400">
+                        · new starter
+                      </span>
+                    )}
+                    {teamContext.qbStatus === "new" &&
+                      teamContext.qbPrev &&
+                      teamContext.qbPrev.length > 0 && (
+                        <span className="block text-xs text-zinc-400">
+                          {settings.year - 1}: {teamContext.qbPrev.join(", ")}
+                        </span>
+                      )}
+                  </p>
+                )}
+
+                <p className="text-[11px] text-zinc-400">
+                  Coaching and pass-rate projections are a preseason snapshot —
+                  worth a sanity check on draft day.
+                </p>
+              </div>
+            </Section>
+          )}
 
           {/* Your sheet — only when a cheat sheet supplied these */}
           {hasSheet && (

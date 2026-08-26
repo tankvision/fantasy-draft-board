@@ -7,11 +7,14 @@ import {
   INJURY_RISK_STYLES,
   INJURY_STYLES,
   POSITION_STYLES,
+  TEAM_SIGNAL_STYLES,
   shadeFraction,
 } from "@/lib/ui";
 import { nextPickForTeam } from "@/lib/snake";
 import { survivalProbability } from "@/lib/projection";
 import { handcuffTargets } from "@/lib/roster";
+import type { PlayerBadges } from "@/lib/teamSignals";
+import { badgesForPlayer } from "@/lib/teamSignals";
 import PlayerAvatar from "@/components/PlayerAvatar";
 
 type Filter = "ALL" | Position;
@@ -49,6 +52,27 @@ function ProjCell({
   );
 }
 
+// Explains a volume badge: the projected shift plus whoever drives it.
+function teamSignalTitle(badges: PlayerBadges): string | undefined {
+  const sig = badges.signal;
+  if (!sig) return undefined;
+  const bits: string[] = [];
+  if (sig.deltaPass !== undefined && sig.pass2025 !== undefined) {
+    bits.push(
+      `Pass rate ${sig.pass2025}% → ${sig.pass2026}% (${sig.deltaPass > 0 ? "+" : ""}${sig.deltaPass}pp)`,
+    );
+  }
+  if (sig.deltaPlays !== undefined) {
+    bits.push(
+      `${sig.deltaPlays > 0 ? "+" : ""}${sig.deltaPlays} plays/game projected`,
+    );
+  }
+  if (sig.newHC) bits.push(`New HC ${sig.newHC.name}`);
+  if (sig.newOC) bits.push(`New OC ${sig.newOC.name}`);
+  if (sig.playCaller) bits.push(`${sig.playCaller} calls plays`);
+  return bits.join(" · ") || undefined;
+}
+
 function PlayerCard({
   player,
   selected,
@@ -58,6 +82,7 @@ function PlayerCard({
   showProj,
   projRanges,
   isHandcuff,
+  badges,
   onDraft,
   onQueue,
   onPeek,
@@ -70,6 +95,7 @@ function PlayerCard({
   showProj: boolean;
   projRanges: ProjRanges;
   isHandcuff: boolean;
+  badges: PlayerBadges;
   onDraft: (id: string) => void;
   onQueue: (id: string) => void;
   onPeek: (id: string) => void;
@@ -116,7 +142,7 @@ function PlayerCard({
             </span>
             {player.rookie && (
               <span
-                className="shrink-0 rounded bg-indigo-100 px-1 text-[10px] font-bold text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300"
+                className="shrink-0 rounded bg-indigo-500 px-1 text-[10px] font-bold text-white"
                 title="Rookie"
               >
                 R
@@ -145,9 +171,39 @@ function PlayerCard({
               </span>
             )}
           </span>
-          <span className="block truncate text-xs text-zinc-500">
-            {player.team}
-            {player.bye ? ` · Bye ${player.bye}` : ""} · Tier {effTier(player)}
+          <span className="flex items-center gap-1 truncate text-xs text-zinc-500">
+            <span className="truncate">
+              {player.team}
+              {player.bye ? ` · Bye ${player.bye}` : ""} · Tier {effTier(player)}
+            </span>
+            {/* Team context sits here rather than on the name line, which
+                already carries rookie / injury / risk / handcuff badges. */}
+            {badges.lean && (
+              <span
+                className={`shrink-0 rounded px-1 text-[9px] font-bold ${TEAM_SIGNAL_STYLES[badges.lean].cls}`}
+                title={teamSignalTitle(badges)}
+              >
+                {TEAM_SIGNAL_STYLES[badges.lean].label}
+              </span>
+            )}
+            {badges.qbStatus && (
+              <span
+                className={`shrink-0 rounded px-1 text-[9px] font-bold ${
+                  badges.qbStatus === "rookie"
+                    ? TEAM_SIGNAL_STYLES.rookieQb.cls
+                    : TEAM_SIGNAL_STYLES.newQb.cls
+                }`}
+                title={
+                  badges.signal?.qbStarter
+                    ? `${badges.qbStatus === "rookie" ? "Rookie" : "New"} starting QB: ${badges.signal.qbStarter.name}`
+                    : undefined
+                }
+              >
+                {badges.qbStatus === "rookie"
+                  ? TEAM_SIGNAL_STYLES.rookieQb.label
+                  : TEAM_SIGNAL_STYLES.newQb.label}
+              </span>
+            )}
           </span>
         </span>
 
@@ -237,6 +293,7 @@ export default function BigBoard() {
     undo,
     loading,
     error,
+    teamSignals,
   } = useDraft();
 
   const [query, setQuery] = useState("");
@@ -476,6 +533,7 @@ export default function BigBoard() {
                   showProj={showProj}
                   projRanges={projRanges}
                   isHandcuff={hcTargets.has(p.id)}
+                  badges={badgesForPlayer(p, teamSignals)}
                   onDraft={draftPlayer}
                   onQueue={toggleQueue}
                   onPeek={openPeek}

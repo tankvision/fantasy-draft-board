@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import type { Player, Position, ScoringFormat } from "@/lib/types";
-import { getSleeperIndex, joinKey } from "@/lib/sleeper";
+import type { QbStarter } from "@/lib/sleeper";
+import { getSleeperSnapshot, joinKey } from "@/lib/sleeper";
 import {
   getProjections,
   getSeasonStats,
@@ -107,8 +108,10 @@ export async function GET(request: NextRequest) {
 
   // Best-effort Sleeper enrichment (injury status, headshot id, rookie flag).
   // Never let it break the board.
+  let qbStarters: Record<string, QbStarter> = {};
   try {
-    const index = await getSleeperIndex();
+    const { index, qbStarters: starters } = await getSleeperSnapshot();
+    qbStarters = starters;
     if (index.size > 0) {
       for (const p of players) {
         const hit = index.get(joinKey(p.name, p.position, p.team));
@@ -191,5 +194,8 @@ export async function GET(request: NextRequest) {
     players,
     meta: data.meta ?? null,
     injuryUpdatedAt,
+    // League-wide, not limited to the draftable pool — some starters fall
+    // outside it, and their pass catchers still need the signal.
+    qbStarters,
   });
 }

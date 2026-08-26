@@ -52,6 +52,22 @@ interface SleeperPlayer {
   news_updated?: number | null;
 }
 
+// Every team's current QB1, taken off the depth chart while we already have
+// the full player file open. This deliberately does NOT come from the draftable
+// ADP pool: a starter can sit outside the top ~266 picks (in 2026, Atlanta's
+// and Cleveland's do), and their pass catchers still need the signal.
+export interface QbStarter {
+  name: string;
+  team: string;
+  yearsExp?: number;
+  rookie: boolean;
+}
+
+export interface SleeperSnapshot {
+  index: Record<string, SleeperEntry>;
+  qbStarters: Record<string, QbStarter>;
+}
+
 export interface SleeperEntry {
   sleeperId: string;
   injuryStatus?: InjuryStatus;
@@ -85,10 +101,11 @@ const FANTASY_POSITIONS = new Set(["QB", "RB", "WR", "TE", "K", "DEF"]);
 
 // Index every fantasy-relevant player (not just injured ones) so we can attach
 // headshots and rookie flags in addition to injury status.
-function buildIndex(
+function buildSnapshot(
   raw: Record<string, SleeperPlayer>,
-): Record<string, SleeperEntry> {
+): SleeperSnapshot {
   const index: Record<string, SleeperEntry> = {};
+  const qbStarters: Record<string, QbStarter> = {};
   for (const [id, p] of Object.entries(raw)) {
     const position = p.position ?? "";
     if (!FANTASY_POSITIONS.has(position)) continue;
@@ -110,6 +127,18 @@ function buildIndex(
       injuryStartDate: str(p.injury_start_date),
       newsUpdated: num(p.news_updated),
     };
+    if (position === "QB" && p.depth_chart_order === 1 && p.team) {
+      const qbName = p.full_name ?? `${p.first_name ?? ""} ${p.last_name ?? ""}`;
+      if (qbName.trim()) {
+        qbStarters[p.team.toUpperCase()] = {
+          name: qbName.trim(),
+          team: p.team.toUpperCase(),
+          yearsExp: num(p.years_exp),
+          rookie: p.years_exp === 0,
+        };
+      }
+    }
+
     if (position === "DEF") {
       if (p.team) index[joinKey("", "DEF", p.team)] = entry;
     } else {
@@ -117,7 +146,7 @@ function buildIndex(
       if (name.trim()) index[joinKey(name, position, p.team ?? "")] = entry;
     }
   }
-  return index;
+  return { index, qbStarters };
 }
 
 // Two-layer cache.
@@ -133,45 +162,60 @@ function buildIndex(
 
 const L1_TTL_MS = 60 * 60 * 1000; // 1h — bounds staleness inside a warm instance
 
-let cache: { at: number; index: Map<string, SleeperEntry> } | null = null;
-let inFlight: Promise<Map<string, SleeperEntry>> | null = null;
+interface CachedSnapshot {
+  index: Map<string, SleeperEntry>;
+  qbStarters: Record<string, QbStarter>;
+}
+
+const EMPTY: CachedSnapshot = { index: new Map(), qbStarters: {} };
+
+let cache: { at: number; snapshot: CachedSnapshot } | null = null;
+let inFlight: Promise<CachedSnapshot> | null = null;
 
 // Uncached fetch + trim. Throws on failure so a bad result is never cached.
-async function fetchSleeperRecord(): Promise<Record<string, SleeperEntry>> {
+async function fetchSleeperRecord(): Promise<SleeperSnapshot> {
   const res = await fetch(SLEEPER_URL, {
     headers: { Accept: "application/json" },
     cache: "no-store", // L2 is what persists this, not the HTTP cache
   });
   if (!res.ok) throw new Error(`Sleeper ${res.status}`);
   const raw = (await res.json()) as Record<string, SleeperPlayer>;
-  return buildIndex(raw);
+  return buildSnapshot(raw);
 }
 
 // L2. `unstable_cache` values must be JSON-serializable, which is why the
 // cached shape is a Record and the Map conversion happens on the way out.
 const loadSleeperRecord = unstable_cache(
   fetchSleeperRecord,
-  ["sleeper-players-v1"],
+  ["sleeper-players-v2"],
   { revalidate: TTL_MS / 1000, tags: ["sleeper-players"] },
 );
 
-export async function getSleeperIndex(): Promise<Map<string, SleeperEntry>> {
+export async function getSleeperSnapshot(): Promise<CachedSnapshot> {
   const now = Date.now();
-  if (cache && now - cache.at < L1_TTL_MS) return cache.index;
+  if (cache && now - cache.at < L1_TTL_MS) return cache.snapshot;
   if (inFlight) return inFlight;
 
   inFlight = (async () => {
     try {
-      const index = new Map(Object.entries(await loadSleeperRecord()));
-      cache = { at: Date.now(), index };
-      return index;
+      const raw = await loadSleeperRecord();
+      const snapshot: CachedSnapshot = {
+        index: new Map(Object.entries(raw.index)),
+        qbStarters: raw.qbStarters,
+      };
+      cache = { at: Date.now(), snapshot };
+      return snapshot;
     } catch {
-      // On failure keep serving any prior (stale) index; otherwise empty.
-      return cache?.index ?? new Map<string, SleeperEntry>();
+      // On failure keep serving any prior (stale) snapshot; otherwise empty.
+      return cache?.snapshot ?? EMPTY;
     } finally {
       inFlight = null;
     }
   })();
 
   return inFlight;
+}
+
+export async function getSleeperIndex(): Promise<Map<string, SleeperEntry>> {
+  return (await getSleeperSnapshot()).index;
 }

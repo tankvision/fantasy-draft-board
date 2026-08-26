@@ -22,6 +22,9 @@ import { mergeSheet } from "@/lib/sheet";
 import { fetchPlayers } from "@/lib/adp";
 import { attachValue } from "@/lib/value";
 import { teamOnClock } from "@/lib/snake";
+import type { QbStarter } from "@/lib/sleeper";
+import type { TeamSignal } from "@/lib/teamSignals";
+import { buildTeamSignals } from "@/lib/teamSignals";
 
 const STORAGE_KEY = "draft-board:v2";
 const LEGACY_KEY = "draft-board:v1";
@@ -45,6 +48,7 @@ interface DraftContextValue {
   reloadPlayers: (opts?: { fresh?: boolean }) => void;
   injuryUpdatedAt: string | null; // when the live injury overlay was applied
   refreshingInjuries: boolean;
+  teamSignals: Map<string, TeamSignal>; // coaching / QB / volume context by team
 
   picks: DraftPick[];
   queue: string[];
@@ -132,6 +136,7 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
   const [reload, setReload] = useState({ key: 0, fresh: false });
   const [injuryUpdatedAt, setInjuryUpdatedAt] = useState<string | null>(null);
   const [refreshingInjuries, setRefreshingInjuries] = useState(false);
+  const [qbStarters, setQbStarters] = useState<Record<string, QbStarter>>({});
   const [peekId, setPeekId] = useState<string | null>(null);
 
   // Hydrate once, on mount.
@@ -188,6 +193,7 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
         if (!controller.signal.aborted) {
           setRawPlayers(result.players);
           setInjuryUpdatedAt(result.injuryUpdatedAt);
+          setQbStarters(result.qbStarters);
         }
       })
       .catch((e: unknown) => {
@@ -214,6 +220,13 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
     const { players: merged, matched } = mergeSheet(valued, sheet);
     return { players: merged, sheetMatched: matched };
   }, [rawPlayers, settings, sheet]);
+
+  // Season-guarded inside buildTeamSignals: a mismatched year yields an empty
+  // map, so stale curated coaching data never reaches the board.
+  const teamSignals = useMemo(
+    () => buildTeamSignals(qbStarters, settings.year),
+    [qbStarters, settings.year],
+  );
 
   const updateSettings = useCallback((partial: Partial<LeagueSettings>) => {
     setSettings((prev) => ({ ...prev, ...partial }));
@@ -380,6 +393,7 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
       reloadPlayers,
       injuryUpdatedAt,
       refreshingInjuries,
+      teamSignals,
       picks,
       queue,
       draftedIds,
@@ -414,6 +428,7 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
       reloadPlayers,
       injuryUpdatedAt,
       refreshingInjuries,
+      teamSignals,
       picks,
       queue,
       draftedIds,

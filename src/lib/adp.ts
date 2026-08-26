@@ -1,4 +1,5 @@
 import type { LeagueSettings, Player, Position } from "@/lib/types";
+import type { QbStarter } from "@/lib/sleeper";
 import { POSITIONS } from "@/lib/types";
 import { attachValue } from "@/lib/value";
 
@@ -44,6 +45,7 @@ function withDerivedRanks(raw: RawPlayer[]): Player[] {
 export interface FetchPlayersResult {
   players: Player[];
   injuryUpdatedAt: string | null;
+  qbStarters: Record<string, QbStarter>;
 }
 
 export async function fetchPlayers(
@@ -66,9 +68,11 @@ export async function fetchPlayers(
   const data = (await res.json()) as {
     players: RawPlayer[];
     injuryUpdatedAt?: string | null;
+    qbStarters?: Record<string, QbStarter>;
   };
   return {
     players: attachValue(withDerivedRanks(data.players ?? []), settings),
     injuryUpdatedAt: data.injuryUpdatedAt ?? null,
+    qbStarters: data.qbStarters ?? {},
   };
 }
