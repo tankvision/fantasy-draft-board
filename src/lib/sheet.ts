@@ -1,6 +1,6 @@
 import type { InjuryRisk, Player } from "@/lib/types";
 import type { ParsedCsv } from "@/lib/csv";
-import { normalizeName } from "@/lib/sleeper";
+import { normalizeName } from "@/lib/names";
 
 // The fields the board understands. `name` is required; everything else is
 // optional and only applied when the imported sheet provides it.

@@ -7,8 +7,19 @@ import { nextPickForTeam, roundAndSlot } from "@/lib/snake";
 import { gradePick } from "@/lib/pickGrade";
 
 export default function DraftControls() {
-  const { settings, picks, currentPick, onClockTeam, undo, resetDraft, players } =
-    useDraft();
+  const {
+    settings,
+    picks,
+    currentPick,
+    onClockTeam,
+    undo,
+    resetDraft,
+    players,
+    reloadPlayers,
+    loading,
+    injuryUpdatedAt,
+    refreshingInjuries,
+  } = useDraft();
 
   const byId = useMemo(() => {
     const m = new Map<string, Player>();
@@ -88,6 +99,20 @@ export default function DraftControls() {
       )}
 
       <div className="ml-auto flex items-center gap-2">
+        {/* Injury data rides a short cache; this forces a live pull. Worth a
+            dedicated button because status moves by the hour on draft day. */}
+        <button
+          onClick={() => reloadPlayers({ fresh: true })}
+          disabled={loading || refreshingInjuries}
+          title={
+            injuryUpdatedAt
+              ? `Injury data as of ${new Date(injuryUpdatedAt).toLocaleTimeString()} — click for a live refresh`
+              : "Pull the latest injury statuses"
+          }
+          className="min-h-[40px] rounded-md bg-zinc-200 px-3 py-1.5 text-sm font-medium text-zinc-700 transition hover:bg-zinc-300 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+        >
+          {refreshingInjuries ? "Refreshing…" : "🩹 Injuries"}
+        </button>
         <button
           onClick={undo}
           disabled={picks.length === 0}

@@ -1,4 +1,9 @@
 import type { InjuryStatus } from "@/lib/types";
+import { unstable_cache } from "next/cache";
+import { joinKey, normalizeName } from "@/lib/names";
+
+// Re-exported so existing importers of this module keep working.
+export { joinKey, normalizeName };
 
 // Server-side Sleeper enrichment. The players endpoint is ~10MB, so we fetch it
 // with no HTTP caching and instead keep a module-level in-memory index with a
@@ -11,24 +16,6 @@ import type { InjuryStatus } from "@/lib/types";
 const TTL_MS = 12 * 60 * 60 * 1000; // 12h
 const SLEEPER_URL = "https://api.sleeper.app/v1/players/nfl";
 
-const NAME_SUFFIXES = new Set(["jr", "sr", "ii", "iii", "iv", "v"]);
-
-// Shared name normalizer (used for both sides of the join).
-export function normalizeName(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/[.'’`\-]/g, "")
-    .split(/\s+/)
-    .filter((w) => w && !NAME_SUFFIXES.has(w))
-    .join(" ")
-    .trim();
-}
-
-// Join key: defenses by team abbreviation, everyone else by name+position.
-export function joinKey(name: string, position: string, team: string): string {
-  if (position === "DEF") return `def|${(team || "").toUpperCase()}`;
-  return `${normalizeName(name)}|${position}`;
-}
 
 function normalizeInjury(raw: unknown): InjuryStatus | undefined {
   if (typeof raw !== "string" || raw.trim() === "") return undefined;
@@ -95,15 +82,13 @@ function num(v: unknown): number | undefined {
 
 const FANTASY_POSITIONS = new Set(["QB", "RB", "WR", "TE", "K", "DEF"]);
 
-let cache: { at: number; index: Map<string, SleeperEntry> } | null = null;
-let inFlight: Promise<Map<string, SleeperEntry>> | null = null;
 
 // Index every fantasy-relevant player (not just injured ones) so we can attach
 // headshots and rookie flags in addition to injury status.
 function buildIndex(
   raw: Record<string, SleeperPlayer>,
-): Map<string, SleeperEntry> {
-  const index = new Map<string, SleeperEntry>();
+): Record<string, SleeperEntry> {
+  const index: Record<string, SleeperEntry> = {};
   for (const [id, p] of Object.entries(raw)) {
     const position = p.position ?? "";
     if (!FANTASY_POSITIONS.has(position)) continue;
@@ -126,29 +111,58 @@ function buildIndex(
       newsUpdated: num(p.news_updated),
     };
     if (position === "DEF") {
-      if (p.team) index.set(joinKey("", "DEF", p.team), entry);
+      if (p.team) index[joinKey("", "DEF", p.team)] = entry;
     } else {
       const name = p.full_name ?? `${p.first_name ?? ""} ${p.last_name ?? ""}`;
-      if (name.trim()) index.set(joinKey(name, position, p.team ?? ""), entry);
+      if (name.trim()) index[joinKey(name, position, p.team ?? "")] = entry;
     }
   }
   return index;
 }
 
+// Two-layer cache.
+//
+// L1 is the module-level Map below: free, but dies with the serverless
+// instance. L2 is the Next data cache, which persists across instances *and*
+// deployments — so a cold start reads back a ~0.5MB JSON entry instead of
+// re-downloading the ~10MB upstream file.
+//
+// Caching this feed hard is safe precisely because it is bio / depth-chart /
+// id data that barely moves. Fast-moving injury status deliberately does NOT
+// come from here — see `@/lib/injuries`, cached for minutes rather than hours.
+
+const L1_TTL_MS = 60 * 60 * 1000; // 1h — bounds staleness inside a warm instance
+
+let cache: { at: number; index: Map<string, SleeperEntry> } | null = null;
+let inFlight: Promise<Map<string, SleeperEntry>> | null = null;
+
+// Uncached fetch + trim. Throws on failure so a bad result is never cached.
+async function fetchSleeperRecord(): Promise<Record<string, SleeperEntry>> {
+  const res = await fetch(SLEEPER_URL, {
+    headers: { Accept: "application/json" },
+    cache: "no-store", // L2 is what persists this, not the HTTP cache
+  });
+  if (!res.ok) throw new Error(`Sleeper ${res.status}`);
+  const raw = (await res.json()) as Record<string, SleeperPlayer>;
+  return buildIndex(raw);
+}
+
+// L2. `unstable_cache` values must be JSON-serializable, which is why the
+// cached shape is a Record and the Map conversion happens on the way out.
+const loadSleeperRecord = unstable_cache(
+  fetchSleeperRecord,
+  ["sleeper-players-v1"],
+  { revalidate: TTL_MS / 1000, tags: ["sleeper-players"] },
+);
+
 export async function getSleeperIndex(): Promise<Map<string, SleeperEntry>> {
   const now = Date.now();
-  if (cache && now - cache.at < TTL_MS) return cache.index;
+  if (cache && now - cache.at < L1_TTL_MS) return cache.index;
   if (inFlight) return inFlight;
 
   inFlight = (async () => {
     try {
-      const res = await fetch(SLEEPER_URL, {
-        headers: { Accept: "application/json" },
-        cache: "no-store",
-      });
-      if (!res.ok) throw new Error(`Sleeper ${res.status}`);
-      const raw = (await res.json()) as Record<string, SleeperPlayer>;
-      const index = buildIndex(raw);
+      const index = new Map(Object.entries(await loadSleeperRecord()));
       cache = { at: Date.now(), index };
       return index;
     } catch {

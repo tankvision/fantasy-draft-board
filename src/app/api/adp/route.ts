@@ -6,7 +6,9 @@ import {
   getSeasonStats,
   pointsFor,
   posRankFor,
+  snapShare,
 } from "@/lib/stats";
+import { getInjuryIndex } from "@/lib/injuries";
 
 // Proxies the Fantasy Football Calculator ADP API (free, no key) so the browser
 // never hits it directly (avoids CORS) and responses can be cached server-side.
@@ -46,6 +48,8 @@ export async function GET(request: NextRequest) {
   const format = (params.get("format") ?? "ppr") as ScoringFormat;
   const teams = Number(params.get("teams") ?? "12");
   const year = Number(params.get("year") ?? new Date().getFullYear());
+  // Draft-night escape hatch: bypass the injury cache entirely.
+  const fresh = params.get("fresh") === "1";
 
   if (!VALID_FORMATS.includes(format)) {
     return Response.json({ error: `Invalid format: ${format}` }, { status: 400 });
@@ -149,6 +153,7 @@ export async function GET(request: NextRequest) {
           p.lastPts = pointsFor(last, format);
           p.lastGames = last.gp;
           p.lastPosRank = posRankFor(last, format);
+          p.snapShare = snapShare(last);
         }
         const pr = proj.get(statKey);
         if (pr) {
@@ -161,5 +166,30 @@ export async function GET(request: NextRequest) {
     // ignore — players simply carry no stats
   }
 
-  return Response.json({ players, meta: data.meta ?? null });
+  // Live injury overlay (ESPN). Applied last so it wins over Sleeper's status,
+  // which rides on a feed cached for hours. Best-effort like everything else.
+  let injuryUpdatedAt: string | null = null;
+  try {
+    const injuries = await getInjuryIndex({ fresh });
+    if (injuries.size > 0) {
+      injuryUpdatedAt = new Date().toISOString();
+      for (const p of players) {
+        if (p.position === "DEF") continue;
+        const hit = injuries.get(joinKey(p.name, p.position, p.team));
+        if (!hit) continue; // no ESPN record — keep whatever Sleeper said
+        // `null` means ESPN explicitly lists them Active: clear a stale status.
+        p.injuryStatus = hit.status ?? undefined;
+        p.injuryComment = hit.comment;
+        p.injuryUpdated = hit.updated;
+      }
+    }
+  } catch {
+    // ignore — players keep their Sleeper-derived status
+  }
+
+  return Response.json({
+    players,
+    meta: data.meta ?? null,
+    injuryUpdatedAt,
+  });
 }

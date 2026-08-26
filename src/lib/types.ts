@@ -40,7 +40,9 @@ export interface Player {
   high: number;
   low: number;
   timesDrafted: number;
-  injuryStatus?: InjuryStatus; // from Sleeper enrichment (best-effort)
+  injuryStatus?: InjuryStatus; // live from ESPN, falling back to Sleeper
+  injuryComment?: string; // reporter one-liner from ESPN (best-effort)
+  injuryUpdated?: string; // ISO timestamp of that report
   sleeperId?: string; // Sleeper player id (for headshots)
   rookie?: boolean; // years_exp === 0, or from imported sheet
 
@@ -66,6 +68,7 @@ export interface Player {
   lastPosRank?: number; // last season positional finish (e.g. 8 -> RB8)
   projPts?: number; // this season projected fantasy points
   projGames?: number; // this season projected games
+  snapShare?: number; // last season share of team offensive snaps, 0..1
   overallRank: number; // 1-based rank across all players by ADP
   posRank: number; // 1-based rank within position (e.g. WR5 -> 5)
   tier: number; // tier within position, derived from ADP gaps

@@ -42,7 +42,9 @@ interface DraftContextValue {
   players: Player[];
   loading: boolean;
   error: string | null;
-  reloadPlayers: () => void;
+  reloadPlayers: (opts?: { fresh?: boolean }) => void;
+  injuryUpdatedAt: string | null; // when the live injury overlay was applied
+  refreshingInjuries: boolean;
 
   picks: DraftPick[];
   queue: string[];
@@ -106,6 +108,17 @@ function loadPersisted(): PersistedState | null {
   return null;
 }
 
+// Copy a draft for a profile snapshot. `sheet` MUST be carried along: dropping
+// it here silently destroys an imported cheat sheet, because the profile-sync
+// effect writes the (sheet-less) result straight back over the stored profile.
+function cloneDraft(d: DraftState): DraftState {
+  return {
+    picks: [...d.picks],
+    queue: [...d.queue],
+    sheet: d.sheet ?? null,
+  };
+}
+
 export function DraftProvider({ children }: { children: React.ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
   const [settings, setSettings] = useState<LeagueSettings>(DEFAULT_SETTINGS);
@@ -116,7 +129,9 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
   const [rawPlayers, setRawPlayers] = useState<Player[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
+  const [reload, setReload] = useState({ key: 0, fresh: false });
+  const [injuryUpdatedAt, setInjuryUpdatedAt] = useState<string | null>(null);
+  const [refreshingInjuries, setRefreshingInjuries] = useState(false);
   const [peekId, setPeekId] = useState<string | null>(null);
 
   // Hydrate once, on mount.
@@ -166,9 +181,14 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
     const controller = new AbortController();
     setLoading(true);
     setError(null);
-    fetchPlayers({ ...DEFAULT_SETTINGS, format, teams, year })
-      .then((list) => {
-        if (!controller.signal.aborted) setRawPlayers(list);
+    fetchPlayers({ ...DEFAULT_SETTINGS, format, teams, year }, {
+      fresh: reload.fresh,
+    })
+      .then((result) => {
+        if (!controller.signal.aborted) {
+          setRawPlayers(result.players);
+          setInjuryUpdatedAt(result.injuryUpdatedAt);
+        }
       })
       .catch((e: unknown) => {
         if (!controller.signal.aborted) {
@@ -176,10 +196,13 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
         }
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+          setRefreshingInjuries(false);
+        }
       });
     return () => controller.abort();
-  }, [hydrated, format, teams, year, reloadKey]);
+  }, [hydrated, format, teams, year, reload]);
 
   // Recompute VBD value whenever roster/teams change (no refetch needed), then
   // merge any imported cheat sheet. `draft.sheet` identity is stable across
@@ -196,7 +219,15 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
     setSettings((prev) => ({ ...prev, ...partial }));
   }, []);
 
-  const reloadPlayers = useCallback(() => setReloadKey((k) => k + 1), []);
+  // `fresh` forces the server past its injury cache — used by the board's
+  // "Refresh injuries" button, so a draft-night refresh always hits ESPN.
+  const reloadPlayers = useCallback(
+    ({ fresh = false }: { fresh?: boolean } = {}) => {
+      if (fresh) setRefreshingInjuries(true);
+      setReload((r) => ({ key: r.key + 1, fresh }));
+    },
+    [],
+  );
 
   const picks = draft.picks;
   const queue = draft.queue;
@@ -313,7 +344,7 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
               : String(Date.now()),
           name,
           settings: { ...settings },
-          draft: { picks: [...draft.picks], queue: [...draft.queue] },
+          draft: cloneDraft(draft),
         };
         setActiveProfileId(profile.id);
         return [...prev, profile];
@@ -327,10 +358,7 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
       const profile = profiles.find((p) => p.id === id);
       if (!profile) return;
       setSettings({ ...profile.settings });
-      setDraft({
-        picks: [...profile.draft.picks],
-        queue: [...profile.draft.queue],
-      });
+      setDraft(cloneDraft(profile.draft));
       setActiveProfileId(id);
     },
     [profiles],
@@ -350,6 +378,8 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
       loading,
       error,
       reloadPlayers,
+      injuryUpdatedAt,
+      refreshingInjuries,
       picks,
       queue,
       draftedIds,
@@ -382,6 +412,8 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
       loading,
       error,
       reloadPlayers,
+      injuryUpdatedAt,
+      refreshingInjuries,
       picks,
       queue,
       draftedIds,

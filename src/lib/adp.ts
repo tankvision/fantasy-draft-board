@@ -41,18 +41,34 @@ function withDerivedRanks(raw: RawPlayer[]): Player[] {
   }));
 }
 
-export async function fetchPlayers(settings: LeagueSettings): Promise<Player[]> {
+export interface FetchPlayersResult {
+  players: Player[];
+  injuryUpdatedAt: string | null;
+}
+
+export async function fetchPlayers(
+  settings: LeagueSettings,
+  { fresh = false }: { fresh?: boolean } = {},
+): Promise<FetchPlayersResult> {
   const qs = new URLSearchParams({
     format: settings.format,
     teams: String(settings.teams),
     year: String(settings.year),
   });
+  // Forces the server to bypass its injury cache (draft-night refresh).
+  if (fresh) qs.set("fresh", "1");
 
   const res = await fetch(`/api/adp?${qs.toString()}`);
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { error?: string };
     throw new Error(body.error ?? `Failed to load players (${res.status})`);
   }
-  const data = (await res.json()) as { players: RawPlayer[] };
-  return attachValue(withDerivedRanks(data.players ?? []), settings);
+  const data = (await res.json()) as {
+    players: RawPlayer[];
+    injuryUpdatedAt?: string | null;
+  };
+  return {
+    players: attachValue(withDerivedRanks(data.players ?? []), settings),
+    injuryUpdatedAt: data.injuryUpdatedAt ?? null,
+  };
 }
