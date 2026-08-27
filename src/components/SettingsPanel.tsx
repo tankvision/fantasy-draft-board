@@ -39,6 +39,61 @@ function Field({
   );
 }
 
+/**
+ * Number input that tolerates half-typed values.
+ *
+ * A controlled `<input type="number">` that clamps on every keystroke is
+ * unusable: clearing it makes `e.target.value` an empty string, `Number("")`
+ * is 0, and a `Math.max(min, ...)` floor snaps it straight back to `min`. The
+ * field can never be emptied, so it reads as frozen — you could not change the
+ * draft slot off 1.
+ *
+ * Instead we keep the raw text locally while editing, commit only values that
+ * are already in range, and clamp once on blur. Out-of-range or empty input is
+ * left alone as you type and resolved when you leave the field.
+ */
+function NumberField({
+  value,
+  min,
+  max,
+  onCommit,
+}: {
+  value: number;
+  min: number;
+  max: number;
+  onCommit: (n: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null); // null = not editing
+
+  return (
+    <input
+      type="number"
+      className={inputCls}
+      value={draft ?? String(value)}
+      min={min}
+      max={max}
+      onChange={(e) => {
+        const raw = e.target.value;
+        setDraft(raw);
+        const n = Number(raw);
+        if (raw !== "" && Number.isFinite(n) && n >= min && n <= max) {
+          onCommit(n); // in range already — apply live
+        }
+      }}
+      onBlur={() => {
+        if (draft !== null) {
+          const n = Number(draft);
+          // Empty or nonsense reverts; anything else gets clamped now.
+          if (draft !== "" && Number.isFinite(n)) {
+            onCommit(Math.min(Math.max(min, n), max));
+          }
+          setDraft(null);
+        }
+      }}
+    />
+  );
+}
+
 const inputCls =
   "rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm outline-none focus:border-zinc-500 dark:border-zinc-700 dark:bg-zinc-950";
 
@@ -100,31 +155,20 @@ export default function SettingsPanel() {
         </Field>
 
         <Field label="Season">
-          <input
-            type="number"
-            className={inputCls}
+          <NumberField
             value={settings.year}
             min={2015}
             max={2100}
-            onChange={(e) => updateSettings({ year: Number(e.target.value) })}
+            onCommit={(year) => updateSettings({ year })}
           />
         </Field>
 
         <Field label="My Draft Slot">
-          <input
-            type="number"
-            className={inputCls}
+          <NumberField
             value={settings.myTeamSlot}
             min={1}
             max={settings.teams}
-            onChange={(e) =>
-              updateSettings({
-                myTeamSlot: Math.min(
-                  Math.max(1, Number(e.target.value)),
-                  settings.teams,
-                ),
-              })
-            }
+            onCommit={(myTeamSlot) => updateSettings({ myTeamSlot })}
           />
         </Field>
       </div>
@@ -136,18 +180,13 @@ export default function SettingsPanel() {
         <div className="grid grid-cols-4 gap-3 sm:grid-cols-8">
           {ROSTER_KEYS.map((key) => (
             <Field key={key} label={key}>
-              <input
-                type="number"
-                className={inputCls}
+              <NumberField
                 value={settings.roster[key]}
                 min={0}
                 max={20}
-                onChange={(e) =>
+                onCommit={(n) =>
                   updateSettings({
-                    roster: {
-                      ...settings.roster,
-                      [key]: Math.max(0, Number(e.target.value)),
-                    },
+                    roster: { ...settings.roster, [key]: n },
                   })
                 }
               />
