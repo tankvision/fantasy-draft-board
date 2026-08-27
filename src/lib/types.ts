@@ -74,10 +74,17 @@ export interface Player {
   tier: number; // tier within position, derived from ADP gaps
   value: number; // ADP-based VBD: replacement ADP - player ADP (higher = better)
 
-  // Optional fields merged from an imported cheat sheet (best-effort by name).
+  // Optional fields merged from a cheat sheet (best-effort by name).
   sheetValue?: number;
   sheetTier?: number;
   sheetAdp?: number;
+  // Pre-formatted as round.pick by the sheet itself — not re-derived, so they
+  // stay consistent with the printed sheet the user is drafting from.
+  sheetVrk?: string;
+  sheetEcr?: string;
+  sheetPs?: number; // positional scarcity, 0-100
+  sheetPosRank?: number; // rank within position, by value
+  sheetTeamPosRank?: number; // rank within their own team, by value
   ecr?: number;
   floor?: number;
   avg?: number;
@@ -131,20 +138,22 @@ export interface LeagueProfile {
 
 export const POSITIONS: Position[] = ["QB", "RB", "WR", "TE", "K", "DEF"];
 
+// Matches the league the bundled ADSO sheet is computed for (see adso.ts), so
+// the board's derived math agrees with the sheet's values out of the box.
 export const DEFAULT_ROSTER: RosterSlots = {
   QB: 1,
   RB: 2,
   WR: 2,
   TE: 1,
-  FLEX: 1,
+  FLEX: 2,
   K: 1,
   DEF: 1,
-  BENCH: 6,
+  BENCH: 8,
 };
 
 export const DEFAULT_SETTINGS: LeagueSettings = {
-  teams: 12,
-  format: "ppr",
+  teams: 10,
+  format: "half-ppr",
   year: new Date().getFullYear(),
   myTeamSlot: 1,
   roster: { ...DEFAULT_ROSTER },

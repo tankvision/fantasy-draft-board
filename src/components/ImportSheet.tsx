@@ -96,27 +96,32 @@ export default function ImportSheet({ onClose }: { onClose: () => void }) {
 
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
           {sheet && (
-            <div className="mb-4 flex items-center justify-between rounded-lg bg-zinc-100 px-3 py-2 text-sm dark:bg-zinc-800">
+            <div className="mb-4 flex items-center justify-between gap-3 rounded-lg bg-zinc-100 px-3 py-2 text-sm dark:bg-zinc-800">
               <span className="text-zinc-600 dark:text-zinc-300">
                 Current: <span className="font-medium">{sheet.fileName}</span> —{" "}
                 {sheetMatched} players matched
               </span>
-              <button
-                onClick={() => {
-                  clearSheet();
-                  onClose();
-                }}
-                className="rounded-md bg-rose-100 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-200 dark:bg-rose-950 dark:text-rose-300"
-              >
-                Clear sheet
-              </button>
+              {/* Clearing an imported sheet falls back to the bundled one, so
+                  the board is never left with no values at all. */}
+              {!sheet.bundled && (
+                <button
+                  onClick={() => {
+                    clearSheet();
+                    onClose();
+                  }}
+                  className="shrink-0 rounded-md bg-rose-100 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-200 dark:bg-rose-950 dark:text-rose-300"
+                >
+                  Revert to ADSO
+                </button>
+              )}
             </div>
           )}
 
           <p className="mb-3 text-sm text-zinc-500">
-            Export your ranking spreadsheet as CSV (in Google Sheets:{" "}
-            <span className="font-medium">File → Download → CSV</span>), then
-            choose it here. Match players by name; only the columns you map are
+            The board ships with the ADSO sheet already applied. To use your own
+            instead, export it as CSV (in Google Sheets:{" "}
+            <span className="font-medium">File → Download → CSV</span>) and
+            choose it here. Players match by name; only the columns you map are
             used.
           </p>
 

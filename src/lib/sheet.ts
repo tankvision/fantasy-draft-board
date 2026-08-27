@@ -1,6 +1,6 @@
 import type { InjuryRisk, Player } from "@/lib/types";
 import type { ParsedCsv } from "@/lib/csv";
-import { normalizeName } from "@/lib/names";
+import { joinKey, normalizeName } from "@/lib/names";
 
 // The fields the board understands. `name` is required; everything else is
 // optional and only applied when the imported sheet provides it.
@@ -69,6 +69,15 @@ export interface SheetRow {
   ecr?: number;
   injuryRisk?: InjuryRisk;
   rookie?: boolean;
+
+  // Fields the bundled ADSO sheet supplies that a hand-mapped CSV generally
+  // won't. VRK/ECR arrive pre-formatted as round.pick ("2.05"), so they stay
+  // strings rather than being re-derived from value.
+  vrk?: string;
+  ecrPick?: string;
+  ps?: number; // positional scarcity, 0-100
+  posRank?: number; // rank within position, by value
+  teamPosRank?: number; // rank within their own team, by value
 }
 
 export interface ImportedSheet {
@@ -76,6 +85,7 @@ export interface ImportedSheet {
   importedAt: number;
   mapping: Partial<Record<FieldKey, string>>; // field -> CSV header
   rows: SheetRow[];
+  bundled?: boolean; // true for the sheet that ships with the app
 }
 
 function normHeader(h: string): string {
@@ -165,11 +175,37 @@ export function buildRows(
   return out;
 }
 
+// Key a sheet row for joining against the player pool. Defenses are keyed by
+// team, because sheets and the ADP feed name them differently ("Houston Texans"
+// vs "Houston Defense"); everyone else joins on name alone, since a sheet may
+// not carry a position column at all.
+function rowKeys(r: SheetRow): string[] {
+  const keys = [normalizeName(r.name)];
+  const pos = r.position?.trim().toUpperCase();
+  if ((pos === "DEF" || pos === "DST" || pos === "D/ST") && r.team) {
+    keys.push(joinKey(r.name, "DEF", r.team));
+  }
+  return keys;
+}
+
+function playerKeys(p: Player): string[] {
+  const keys = [normalizeName(p.name)];
+  if (p.position === "DEF") keys.push(joinKey(p.name, "DEF", p.team));
+  return keys;
+}
+
+// Index sheet rows under every key they can be reached by.
+function indexRows(rows: SheetRow[]): Map<string, SheetRow> {
+  const m = new Map<string, SheetRow>();
+  for (const r of rows) for (const k of rowKeys(r)) m.set(k, r);
+  return m;
+}
+
 // Count how many sheet rows match the current player pool (for import preview).
 export function countMatches(rows: SheetRow[], players: Player[]): number {
-  const pool = new Set(players.map((p) => normalizeName(p.name)));
+  const byKey = indexRows(rows);
   let matched = 0;
-  for (const r of rows) if (pool.has(normalizeName(r.name))) matched += 1;
+  for (const p of players) if (playerKeys(p).some((k) => byKey.has(k))) matched += 1;
   return matched;
 }
 
@@ -179,12 +215,12 @@ export function mergeSheet(
   players: Player[],
   sheet: ImportedSheet,
 ): { players: Player[]; matched: number } {
-  const byName = new Map<string, SheetRow>();
-  for (const r of sheet.rows) byName.set(normalizeName(r.name), r);
+  const byKey = indexRows(sheet.rows);
 
   let matched = 0;
   const merged = players.map((p) => {
-    const row = byName.get(normalizeName(p.name));
+    const key = playerKeys(p).find((k) => byKey.has(k));
+    const row = key ? byKey.get(key) : undefined;
     if (!row) return p;
     matched += 1;
     return {
@@ -192,6 +228,11 @@ export function mergeSheet(
       sheetValue: row.value,
       sheetTier: row.tier,
       sheetAdp: row.adp,
+      sheetVrk: row.vrk,
+      sheetEcr: row.ecrPick,
+      sheetPs: row.ps,
+      sheetPosRank: row.posRank,
+      sheetTeamPosRank: row.teamPosRank,
       ecr: row.ecr,
       floor: row.floor,
       avg: row.avg,

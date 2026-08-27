@@ -134,7 +134,9 @@ export default function PlayerPeek() {
     player.avg !== undefined ||
     player.ceiling !== undefined ||
     player.sheetTier !== undefined ||
+    player.sheetValue !== undefined ||
     player.ecr !== undefined ||
+    player.sheetEcr !== undefined ||
     risk !== null;
   const height = formatHeight(player.height);
   // Reuses the board's scoping so the peek agrees with the badges: no team
@@ -434,7 +436,13 @@ export default function PlayerPeek() {
                 <Stat label="Avg" value={player.avg} />
                 <Stat label="Ceiling" value={player.ceiling} />
                 <Stat label="Tier" value={player.sheetTier} />
-                <Stat label="ECR" value={player.ecr} />
+                <Stat label="VAL" value={player.sheetValue} />
+                <Stat label="VRK" value={player.sheetVrk} />
+                <Stat label="ECR" value={player.sheetEcr ?? player.ecr} />
+                <Stat
+                  label="Scarcity"
+                  value={player.sheetPs === undefined ? undefined : `${player.sheetPs}%`}
+                />
                 {risk && (
                   <Stat
                     label="Injury risk"

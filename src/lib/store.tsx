@@ -19,6 +19,7 @@ import type {
 import { DEFAULT_SETTINGS, EMPTY_DRAFT } from "@/lib/types";
 import type { ImportedSheet } from "@/lib/sheet";
 import { mergeSheet } from "@/lib/sheet";
+import { ADSO_SHEET } from "@/lib/adso";
 import { fetchPlayers } from "@/lib/adp";
 import { attachValue } from "@/lib/value";
 import { teamOnClock } from "@/lib/snake";
@@ -62,7 +63,7 @@ interface DraftContextValue {
   undo: () => void;
   resetDraft: () => void;
 
-  sheet: ImportedSheet | null;
+  sheet: ImportedSheet | null; // the sheet in effect (bundled unless imported)
   sheetMatched: number; // players enriched by the current sheet
   importSheet: (sheet: ImportedSheet) => void;
   clearSheet: () => void;
@@ -213,10 +214,13 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
   // Recompute VBD value whenever roster/teams change (no refetch needed), then
   // merge any imported cheat sheet. `draft.sheet` identity is stable across
   // picks, so this doesn't recompute on every pick.
-  const sheet = draft.sheet ?? null;
+  //
+  // The app ships with the ADSO sheet already applied, so the board shows real
+  // values on first load. An imported sheet replaces it; "Clear sheet" reverts
+  // to the bundle rather than to no sheet at all.
+  const sheet = draft.sheet ?? ADSO_SHEET;
   const { players, sheetMatched } = useMemo(() => {
     const valued = attachValue(rawPlayers, settings);
-    if (!sheet) return { players: valued, sheetMatched: 0 };
     const { players: merged, matched } = mergeSheet(valued, sheet);
     return { players: merged, sheetMatched: matched };
   }, [rawPlayers, settings, sheet]);
