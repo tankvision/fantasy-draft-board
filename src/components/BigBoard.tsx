@@ -374,7 +374,11 @@ export default function BigBoard() {
 
       if (typing) {
         if (e.key === "Escape") (el as HTMLElement).blur();
-        if (e.key === "ArrowDown") {
+        // Only the search box hands off to the board on ArrowDown. Applying
+        // this to every input hijacked the arrow keys that number fields need
+        // to increment/decrement, which made the settings inputs feel frozen:
+        // pressing Down blurred the field instead of changing its value.
+        if (e.key === "ArrowDown" && el === searchRef.current) {
           e.preventDefault();
           (el as HTMLElement).blur();
           if (available[0]) setSelectedId(available[0].id);

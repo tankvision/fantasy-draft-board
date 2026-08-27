@@ -164,12 +164,21 @@ export default function SettingsPanel() {
         </Field>
 
         <Field label="My Draft Slot">
-          <NumberField
+          {/* A dropdown, not a number box: the slot is always 1..teams, so
+              there is nothing to type and nothing to clamp. */}
+          <select
+            className={inputCls}
             value={settings.myTeamSlot}
-            min={1}
-            max={settings.teams}
-            onCommit={(myTeamSlot) => updateSettings({ myTeamSlot })}
-          />
+            onChange={(e) =>
+              updateSettings({ myTeamSlot: Number(e.target.value) })
+            }
+          >
+            {Array.from({ length: settings.teams }, (_, i) => i + 1).map((n) => (
+              <option key={n} value={n}>
+                Pick {n}
+              </option>
+            ))}
+          </select>
         </Field>
       </div>
 
