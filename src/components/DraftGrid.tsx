@@ -10,7 +10,7 @@ import PlayerAvatar from "@/components/PlayerAvatar";
 import PickEditor from "@/components/PickEditor";
 
 export default function DraftGrid() {
-  const { settings, picks, players, currentPick, openPeek, focusPick, clearFocusPick } =
+  const { settings, picks, playersById, currentPick, openPeek, focusPick, clearFocusPick } =
     useDraft();
   const { teams, roster, myTeamSlot } = settings;
 
@@ -46,34 +46,28 @@ export default function DraftGrid() {
     }
   }
 
-  const byId = useMemo(() => {
-    const m = new Map<string, Player>();
-    for (const p of players) m.set(p.id, p);
-    return m;
-  }, [players]);
-
   // pickNumber -> player, for O(1) cell lookup.
   const pickMap = useMemo(() => {
     const m = new Map<number, Player | undefined>();
-    for (const pick of picks) m.set(pick.pickNumber, byId.get(pick.playerId));
+    for (const pick of picks) m.set(pick.pickNumber, playersById.get(pick.playerId));
     return m;
-  }, [picks, byId]);
+  }, [picks, playersById]);
 
   // Biggest steal / reach so far, for the header read-out.
   const extremes = useMemo(() => {
     let steal: { name: string; delta: number } | null = null;
     let reach: { name: string; delta: number } | null = null;
     for (const pick of picks) {
-      const p = byId.get(pick.playerId);
+      const p = playersById.get(pick.playerId);
       if (!p) continue;
-      const { delta } = gradePick(p.adp, pick.pickNumber);
+      const { delta } = gradePick(p.adp, pick.pickNumber, p.deep);
       if (delta >= 10 && (!steal || delta > steal.delta))
         steal = { name: p.name, delta };
       if (delta <= -10 && (!reach || delta < reach.delta))
         reach = { name: p.name, delta };
     }
     return { steal, reach };
-  }, [picks, byId]);
+  }, [picks, playersById]);
 
   const totalRosterSpots =
     roster.QB +
@@ -184,7 +178,7 @@ export default function DraftGrid() {
                     }
                     const player = pickMap.get(pickNumber);
                     const grade = player
-                      ? gradePick(player.adp, pickNumber)
+                      ? gradePick(player.adp, pickNumber, player.deep)
                       : null;
                     const isCurrent = pickNumber === currentPick;
                     const style = player

@@ -34,21 +34,31 @@ function score(p: Player, q: string): number | null {
 }
 
 export function useSearchHits(query: string, limit = 40): SearchHit[] {
-  const { players, pickOf } = useDraft();
+  const { players, deepPlayers, pickOf } = useDraft();
   return useMemo(() => {
     // normalizeName on both sides makes the search accent- and punctuation-
     // blind, so "pineiro" finds "Piñeiro" and "smith njigba" finds the hyphen.
     const q = normalizeName(query);
     if (!q) return [];
     const scored: { hit: SearchHit; rank: number }[] = [];
+    // The ADP pool first, then everyone else on an NFL roster. Deep players
+    // carry a sentinel ADP, so the secondary sort already drops them below
+    // every ranked player of the same match quality — a search for "hill"
+    // shows the drafted-relevant Hills before Justice Hill, but still shows
+    // Justice Hill, which is the whole point.
     for (const player of players) {
+      const rank = score(player, q);
+      if (rank === null) continue;
+      scored.push({ hit: { player, pick: pickOf.get(player.id) ?? null }, rank });
+    }
+    for (const player of deepPlayers) {
       const rank = score(player, q);
       if (rank === null) continue;
       scored.push({ hit: { player, pick: pickOf.get(player.id) ?? null }, rank });
     }
     scored.sort((a, b) => a.rank - b.rank || a.hit.player.adp - b.hit.player.adp);
     return scored.slice(0, limit).map((s) => s.hit);
-  }, [players, pickOf, query, limit]);
+  }, [players, deepPlayers, pickOf, query, limit]);
 }
 
 export function DraftedTag({
@@ -113,7 +123,7 @@ export default function PlayerSearchList({
                 className={`w-11 shrink-0 rounded px-1 py-0.5 text-center text-[11px] font-semibold ${style.badge}`}
               >
                 {player.position}
-                {player.posRank}
+                {player.deep ? "" : player.posRank}
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">
@@ -121,8 +131,24 @@ export default function PlayerSearchList({
                 </span>
                 <span className="block truncate text-xs text-zinc-500">
                   {player.team}
-                  {player.bye ? ` · Bye ${player.bye}` : ""} · ADP{" "}
-                  {player.adpFormatted}
+                  {player.bye ? ` · Bye ${player.bye}` : ""}
+                  {player.deep ? (
+                    <>
+                      {" "}
+                      ·{" "}
+                      <span
+                        className="font-medium text-zinc-400"
+                        title="On an NFL roster but outside the ADP pool — no ranking or projected value"
+                      >
+                        off-board
+                      </span>
+                      {player.status && player.status !== "Active"
+                        ? ` · ${player.status}`
+                        : ""}
+                    </>
+                  ) : (
+                    ` · ADP ${player.adpFormatted}`
+                  )}
                 </span>
               </span>
               {pick && <DraftedTag pick={pick} teams={settings.teams} />}

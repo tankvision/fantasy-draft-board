@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import type { Player, Position, ScoringFormat } from "@/lib/types";
-import type { QbStarter } from "@/lib/sleeper";
+import type { DeepPlayer, QbStarter } from "@/lib/sleeper";
 import { getSleeperSnapshot, joinKey } from "@/lib/sleeper";
 import {
   getProjections,
@@ -109,9 +109,11 @@ export async function GET(request: NextRequest) {
   // Best-effort Sleeper enrichment (injury status, headshot id, rookie flag).
   // Never let it break the board.
   let qbStarters: Record<string, QbStarter> = {};
+  let deepPlayers: DeepPlayer[] = [];
   try {
-    const { index, qbStarters: starters } = await getSleeperSnapshot();
+    const { index, qbStarters: starters, deep } = await getSleeperSnapshot();
     qbStarters = starters;
+    deepPlayers = deep;
     if (index.size > 0) {
       for (const p of players) {
         const hit = index.get(joinKey(p.name, p.position, p.team));
@@ -190,8 +192,17 @@ export async function GET(request: NextRequest) {
     // ignore — players keep their Sleeper-derived status
   }
 
+  // Everyone on an NFL roster who isn't already in the ADP pool. Ids are
+  // namespaced because FFC and Sleeper both use bare numeric strings and would
+  // otherwise collide — a collision here would silently alias two players.
+  const inPool = new Set(players.map((p) => joinKey(p.name, p.position, p.team)));
+  const deep = deepPlayers
+    .filter((d) => !inPool.has(joinKey(d.name, d.position, d.team)))
+    .map((d) => ({ ...d, id: `sl:${d.sleeperId}` }));
+
   return Response.json({
     players,
+    deep,
     meta: data.meta ?? null,
     injuryUpdatedAt,
     // League-wide, not limited to the draftable pool — some starters fall

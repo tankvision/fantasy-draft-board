@@ -24,7 +24,7 @@ export default function PickEditor({
 }) {
   const {
     picks,
-    players,
+    playersById,
     settings,
     replacePick,
     insertPick,
@@ -38,8 +38,7 @@ export default function PickEditor({
   const [pending, setPending] = useState<PickEdit | null>(null);
 
   const hits = useSearchHits(query);
-  const byId = useMemo(() => new Map(players.map((p) => [p.id, p])), [players]);
-  const current = existing ? byId.get(existing.playerId) ?? null : null;
+  const current = existing ? playersById.get(existing.playerId) ?? null : null;
   const { round, slotInRound } = roundAndSlot(pickNumber, settings.teams);
   const label = `${round}.${String(slotInRound).padStart(2, "0")}`;
 
@@ -64,11 +63,11 @@ export default function PickEditor({
   }
 
   function nameOf(id: string) {
-    return byId.get(id)?.name ?? "a player";
+    return playersById.get(id)?.name ?? "a player";
   }
 
   const pendingPlayer =
-    pending && pending.kind !== "remove" ? byId.get(pending.playerId) : null;
+    pending && pending.kind !== "remove" ? playersById.get(pending.playerId) : null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4">

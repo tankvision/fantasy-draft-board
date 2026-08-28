@@ -63,9 +63,27 @@ export interface QbStarter {
   rookie: boolean;
 }
 
+// A player who exists in the NFL but not in the ADP pool. FFC lists only ~225
+// players; a 12-team draft is 180 picks and late rounds go off-board, so
+// handcuffs and deep sleepers (Justice Hill, say) simply had no entry to
+// select. Sleeper's file is already downloaded and parsed here for enrichment,
+// so carrying the names back out costs nothing extra.
+export interface DeepPlayer {
+  id: string; // namespaced on the way out of the API, see route.ts
+  name: string;
+  position: string;
+  team: string;
+  sleeperId: string;
+  rookie?: boolean;
+  injuryStatus?: InjuryStatus;
+  status?: string;
+  depthChartOrder?: number;
+}
+
 export interface SleeperSnapshot {
   index: Record<string, SleeperEntry>;
   qbStarters: Record<string, QbStarter>;
+  deep: DeepPlayer[];
 }
 
 export interface SleeperEntry {
@@ -98,6 +116,9 @@ function num(v: unknown): number | undefined {
 
 const FANTASY_POSITIONS = new Set(["QB", "RB", "WR", "TE", "K", "DEF"]);
 
+// Individual positions only — all 32 team defenses are in the ADP pool.
+const DEEP_POSITIONS = new Set(["QB", "RB", "WR", "TE", "K"]);
+
 
 // Index every fantasy-relevant player (not just injured ones) so we can attach
 // headshots and rookie flags in addition to injury status.
@@ -106,6 +127,7 @@ function buildSnapshot(
 ): SleeperSnapshot {
   const index: Record<string, SleeperEntry> = {};
   const qbStarters: Record<string, QbStarter> = {};
+  const deep: DeepPlayer[] = [];
   for (const [id, p] of Object.entries(raw)) {
     const position = p.position ?? "";
     if (!FANTASY_POSITIONS.has(position)) continue;
@@ -144,9 +166,28 @@ function buildSnapshot(
     } else {
       const name = p.full_name ?? `${p.first_name ?? ""} ${p.last_name ?? ""}`;
       if (name.trim()) index[joinKey(name, position, p.team ?? "")] = entry;
+
+      // Anyone on an NFL roster is draftable. Players without a team are
+      // free agents and retirees — thousands of them, none worth listing.
+      // Non-Active statuses (IR, PUP) stay in: they still get drafted late,
+      // and the board shows the status alongside the name.
+      if (p.team && DEEP_POSITIONS.has(position) && name.trim()) {
+        deep.push({
+          id: id,
+          name: name.trim(),
+          position,
+          team: p.team.toUpperCase(),
+          sleeperId: id,
+          rookie: p.years_exp === 0,
+          injuryStatus: entry.injuryStatus,
+          status: entry.status,
+          depthChartOrder: entry.depthChartOrder,
+        });
+      }
     }
   }
-  return { index, qbStarters };
+  deep.sort((a, b) => a.name.localeCompare(b.name));
+  return { index, qbStarters, deep };
 }
 
 // Two-layer cache.
@@ -165,9 +206,10 @@ const L1_TTL_MS = 60 * 60 * 1000; // 1h — bounds staleness inside a warm insta
 interface CachedSnapshot {
   index: Map<string, SleeperEntry>;
   qbStarters: Record<string, QbStarter>;
+  deep: DeepPlayer[];
 }
 
-const EMPTY: CachedSnapshot = { index: new Map(), qbStarters: {} };
+const EMPTY: CachedSnapshot = { index: new Map(), qbStarters: {}, deep: [] };
 
 let cache: { at: number; snapshot: CachedSnapshot } | null = null;
 let inFlight: Promise<CachedSnapshot> | null = null;
@@ -187,7 +229,7 @@ async function fetchSleeperRecord(): Promise<SleeperSnapshot> {
 // cached shape is a Record and the Map conversion happens on the way out.
 const loadSleeperRecord = unstable_cache(
   fetchSleeperRecord,
-  ["sleeper-players-v2"],
+  ["sleeper-players-v3"],
   { revalidate: TTL_MS / 1000, tags: ["sleeper-players"] },
 );
 
@@ -202,6 +244,7 @@ export async function getSleeperSnapshot(): Promise<CachedSnapshot> {
       const snapshot: CachedSnapshot = {
         index: new Map(Object.entries(raw.index)),
         qbStarters: raw.qbStarters,
+        deep: raw.deep ?? [],
       };
       cache = { at: Date.now(), snapshot };
       return snapshot;

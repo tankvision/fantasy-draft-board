@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { MobileTab, View } from "@/lib/store";
+import type { MobileTab } from "@/lib/store";
 import { DraftProvider, useDraft } from "@/lib/store";
 import { SCORING_LABELS } from "@/lib/types";
 import DraftControls from "@/components/DraftControls";

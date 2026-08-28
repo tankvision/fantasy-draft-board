@@ -1,8 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
 import { useDraft } from "@/lib/store";
-import type { Player } from "@/lib/types";
 import { nextPickForTeam, roundAndSlot } from "@/lib/snake";
 import { gradePick } from "@/lib/pickGrade";
 
@@ -15,18 +13,12 @@ export default function DraftControls() {
     undo,
     canUndo,
     resetDraft,
-    players,
+    playersById,
     reloadPlayers,
     loading,
     injuryUpdatedAt,
     refreshingInjuries,
   } = useDraft();
-
-  const byId = useMemo(() => {
-    const m = new Map<string, Player>();
-    for (const p of players) m.set(p.id, p);
-    return m;
-  }, [players]);
 
   const { round, slotInRound } = roundAndSlot(currentPick, settings.teams);
   const myTeamIndex = settings.myTeamSlot - 1;
@@ -35,7 +27,7 @@ export default function DraftControls() {
   const picksUntilMine = nextMine - currentPick;
 
   const lastPick = picks[picks.length - 1];
-  const lastPlayer = lastPick ? byId.get(lastPick.playerId) : null;
+  const lastPlayer = lastPick ? playersById.get(lastPick.playerId) : null;
 
   return (
     <div className="flex flex-wrap items-center gap-3">
@@ -82,7 +74,7 @@ export default function DraftControls() {
             {lastPick.teamIndex + 1}
           </span>
           {(() => {
-            const g = gradePick(lastPlayer.adp, lastPick.pickNumber);
+            const g = gradePick(lastPlayer.adp, lastPick.pickNumber, lastPlayer.deep);
             if (g.kind === "fair") return null;
             return (
               <span

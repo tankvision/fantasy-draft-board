@@ -63,7 +63,13 @@ interface DraftContextValue {
   settings: LeagueSettings;
   updateSettings: (partial: Partial<LeagueSettings>) => void;
 
-  players: Player[];
+  players: Player[]; // the ranked ADP pool — drives every ranked view
+  // On an NFL roster but outside the ADP pool. Deliberately NOT merged into
+  // `players`: ~950 unranked names would wreck Best Available and Positional
+  // Value. Reachable through search only, and through `playersById` once one
+  // has actually been drafted.
+  deepPlayers: Player[];
+  playersById: Map<string, Player>; // both pools, for resolving picks
   loading: boolean;
   error: string | null;
   reloadPlayers: (opts?: { fresh?: boolean }) => void;
@@ -173,6 +179,7 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
   const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
 
   const [rawPlayers, setRawPlayers] = useState<Player[]>([]);
+  const [deepPlayers, setDeepPlayers] = useState<Player[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState({ key: 0, fresh: false });
@@ -268,6 +275,7 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
       .then((result) => {
         if (!controller.signal.aborted) {
           setRawPlayers(result.players);
+          setDeepPlayers(result.deepPlayers);
           setInjuryUpdatedAt(result.injuryUpdatedAt);
           setQbStarters(result.qbStarters);
         }
@@ -299,6 +307,16 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
     const { players: merged, matched } = mergeSheet(valued, sheet);
     return { players: merged, sheetMatched: matched };
   }, [rawPlayers, settings, sheet]);
+
+  // Every player either pool knows about, for resolving a pick id to a player.
+  // Components used to build this map six separate times over `players` alone,
+  // which is why a drafted deep player would have rendered as a blank cell.
+  const playersById = useMemo(() => {
+    const m = new Map<string, Player>();
+    for (const p of players) m.set(p.id, p);
+    for (const p of deepPlayers) m.set(p.id, p);
+    return m;
+  }, [players, deepPlayers]);
 
   // Season-guarded inside buildTeamSignals: a mismatched year yields an empty
   // map, so stale curated coaching data never reaches the board.
@@ -552,6 +570,8 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
       settings,
       updateSettings,
       players,
+      deepPlayers,
+      playersById,
       loading,
       error,
       reloadPlayers,
@@ -599,6 +619,8 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
       settings,
       updateSettings,
       players,
+      deepPlayers,
+      playersById,
       loading,
       error,
       reloadPlayers,

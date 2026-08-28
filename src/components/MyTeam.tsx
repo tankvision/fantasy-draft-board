@@ -8,13 +8,8 @@ import { assignStarters, byeConflicts, findHandcuffs } from "@/lib/roster";
 import PlayerAvatar from "@/components/PlayerAvatar";
 
 export default function MyTeam() {
-  const { settings, picks, players, draftedIds, openPeek } = useDraft();
-
-  const byId = useMemo(() => {
-    const m = new Map<string, Player>();
-    for (const p of players) m.set(p.id, p);
-    return m;
-  }, [players]);
+  const { settings, picks, players, playersById, draftedIds, openPeek } =
+    useDraft();
 
   const myTeamIndex = settings.myTeamSlot - 1;
 
@@ -22,9 +17,9 @@ export default function MyTeam() {
     () =>
       picks
         .filter((p) => p.teamIndex === myTeamIndex)
-        .map((p) => byId.get(p.playerId))
+        .map((p) => playersById.get(p.playerId))
         .filter((p): p is Player => Boolean(p)),
-    [picks, myTeamIndex, byId],
+    [picks, myTeamIndex, playersById],
   );
 
   const { all, starters, needs } = useMemo(

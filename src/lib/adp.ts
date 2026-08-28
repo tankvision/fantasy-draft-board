@@ -44,8 +44,47 @@ function withDerivedRanks(raw: RawPlayer[]): Player[] {
 
 export interface FetchPlayersResult {
   players: Player[];
+  deepPlayers: Player[];
   injuryUpdatedAt: string | null;
   qbStarters: Record<string, QbStarter>;
+}
+
+interface RawDeepPlayer {
+  id: string;
+  name: string;
+  position: Position;
+  team: string;
+  sleeperId: string;
+  rookie?: boolean;
+  injuryStatus?: Player["injuryStatus"];
+  status?: string;
+  depthChartOrder?: number;
+}
+
+// Deep players deliberately never go through `withDerivedRanks` or
+// `attachValue`: they have no ADP, so ranking them would corrupt the tier
+// breaks and the value curve for everyone else. They get a sentinel ADP that
+// sorts them last wherever a comparison is unavoidable, and `deep: true` so
+// the UI can suppress ADP-derived readouts (pick grades, sleeper/reach arrows)
+// rather than render nonsense against a number that doesn't exist.
+const DEEP_ADP = 9999;
+
+function toDeepPlayer(d: RawDeepPlayer): Player {
+  return {
+    ...d,
+    adp: DEEP_ADP,
+    adpFormatted: "—",
+    bye: null, // bye weeks come from FFC, which by definition doesn't list them
+    stdev: 0,
+    high: 0,
+    low: 0,
+    timesDrafted: 0,
+    overallRank: 0,
+    posRank: 0,
+    tier: 0,
+    value: 0,
+    deep: true,
+  };
 }
 
 export async function fetchPlayers(
@@ -67,11 +106,13 @@ export async function fetchPlayers(
   }
   const data = (await res.json()) as {
     players: RawPlayer[];
+    deep?: RawDeepPlayer[];
     injuryUpdatedAt?: string | null;
     qbStarters?: Record<string, QbStarter>;
   };
   return {
     players: attachValue(withDerivedRanks(data.players ?? []), settings),
+    deepPlayers: (data.deep ?? []).map(toDeepPlayer),
     injuryUpdatedAt: data.injuryUpdatedAt ?? null,
     qbStarters: data.qbStarters ?? {},
   };

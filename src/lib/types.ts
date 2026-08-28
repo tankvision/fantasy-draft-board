@@ -45,6 +45,9 @@ export interface Player {
   injuryUpdated?: string; // ISO timestamp of that report
   sleeperId?: string; // Sleeper player id (for headshots)
   rookie?: boolean; // years_exp === 0, or from imported sheet
+  // On an NFL roster but outside the ADP pool — reachable only through search,
+  // and carrying no ADP, value, or projections. See `deepPlayers` in store.tsx.
+  deep?: boolean;
 
   // Richer Sleeper detail for the "peek" view (all optional / best-effort).
   age?: number;

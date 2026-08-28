@@ -280,6 +280,7 @@ function PlayerCard({
 export default function BigBoard() {
   const {
     players,
+    playersById,
     queue,
     draftedIds,
     currentPick,
@@ -308,13 +309,13 @@ export default function BigBoard() {
   // Available backups to my rostered RBs — flagged with a 🔗 on the board.
   const hcTargets = useMemo(() => {
     const myTeamIndex = settings.myTeamSlot - 1;
-    const byId = new Map(players.map((p) => [p.id, p]));
+    const byId = playersById;
     const mine = picks
       .filter((p) => p.teamIndex === myTeamIndex)
       .map((p) => byId.get(p.playerId))
       .filter((p): p is Player => Boolean(p));
     return handcuffTargets(mine, players, draftedIds);
-  }, [players, picks, settings.myTeamSlot, draftedIds]);
+  }, [players, playersById, picks, settings.myTeamSlot, draftedIds]);
   const hasProj = useMemo(
     () => players.some((p) => p.avg !== undefined),
     [players],

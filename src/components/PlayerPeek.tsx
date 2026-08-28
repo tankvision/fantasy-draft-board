@@ -89,12 +89,12 @@ function Section({
 }
 
 export default function PlayerPeek() {
-  const { peekId, closePeek, players, picks, settings, teamSignals } =
+  const { peekId, closePeek, players, playersById, picks, settings, teamSignals } =
     useDraft();
 
   const player = useMemo(
-    () => (peekId ? players.find((p) => p.id === peekId) ?? null : null),
-    [peekId, players],
+    () => (peekId ? playersById.get(peekId) ?? null : null),
+    [peekId, playersById],
   );
 
   const depthLabel = useMemo(
@@ -105,14 +105,14 @@ export default function PlayerPeek() {
   // How many of my starters already share this player's bye week.
   const byeStack = useMemo(() => {
     if (!player?.bye) return 0;
-    const byId = new Map(players.map((p) => [p.id, p]));
+    const byId = playersById;
     const mine = picks
       .filter((p) => p.teamIndex === settings.myTeamSlot - 1)
       .map((p) => byId.get(p.playerId))
       .filter((p): p is Player => Boolean(p));
     const { starters } = assignStarters(mine, settings.roster);
     return starters.filter((s) => s.player?.bye === player.bye).length;
-  }, [player, players, picks, settings]);
+  }, [player, players, playersById, picks, settings]);
 
   // Close on Escape while open.
   useEffect(() => {
