@@ -1,16 +1,50 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useDraft } from "@/lib/store";
 import type { Player } from "@/lib/types";
 import { POSITION_STYLES } from "@/lib/ui";
 import { teamOnClock } from "@/lib/snake";
 import { gradePick } from "@/lib/pickGrade";
 import PlayerAvatar from "@/components/PlayerAvatar";
+import PickEditor from "@/components/PickEditor";
 
 export default function DraftGrid() {
-  const { settings, picks, players, currentPick, openPeek } = useDraft();
+  const { settings, picks, players, currentPick, openPeek, focusPick, clearFocusPick } =
+    useDraft();
   const { teams, roster, myTeamSlot } = settings;
+
+  // Edit mode is off on every load and never persisted. During a live draft a
+  // stray tap must not be able to rewrite a pick — that is the exact failure
+  // this whole feature exists to undo — so altering the record is always a
+  // deliberate two-step: arm the mode, then choose the cell.
+  const [armed, setArmed] = useState(false);
+  const [chosenPick, setChosenPick] = useState<number | null>(null);
+
+  // Search can hand us a pick to repair. Both of these are *derived* from it
+  // rather than copied into state by an effect, so arriving from search is one
+  // render rather than a cascade.
+  const editing = armed || focusPick !== null;
+  const editPick = chosenPick ?? focusPick;
+
+  // Bringing the cell into view is a DOM effect, not state — nothing derives
+  // from it, so it can't cascade.
+  useEffect(() => {
+    if (focusPick === null) return;
+    document
+      .getElementById(`pick-cell-${focusPick}`)
+      ?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [focusPick]);
+
+  // Closing keeps edit mode armed: you came here to repair something, and a
+  // desync usually needs more than one correction.
+  function closeEditor() {
+    setChosenPick(null);
+    if (focusPick !== null) {
+      setArmed(true);
+      clearFocusPick();
+    }
+  }
 
   const byId = useMemo(() => {
     const m = new Map<string, Player>();
@@ -66,7 +100,8 @@ export default function DraftGrid() {
               all {teams} teams
             </span>
           </h2>
-          {(extremes.steal || extremes.reach) && (
+          <div className="flex items-center gap-3">
+            {(extremes.steal || extremes.reach) && (
             <div className="flex gap-3 text-xs">
               {extremes.steal && (
                 <span className="text-emerald-600 dark:text-emerald-400">
@@ -81,10 +116,34 @@ export default function DraftGrid() {
                 </span>
               )}
             </div>
-          )}
+            )}
+            <button
+              onClick={() => { setArmed(!editing); clearFocusPick(); }}
+              title={
+                editing
+                  ? "Done editing — taps open player details again"
+                  : "Fix a mis-recorded or missed pick"
+              }
+              className={`min-h-[32px] rounded-md px-2.5 py-1 text-xs font-semibold transition active:scale-95 ${
+                editing
+                  ? "bg-amber-500 text-white"
+                  : "bg-zinc-200 text-zinc-600 hover:bg-zinc-300 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
+              }`}
+            >
+              {editing ? "✓ Done" : "✎ Edit"}
+            </button>
+          </div>
         </div>
+        {editing && (
+          <p className="mt-2 rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+            Edit mode — tap any pick to replace it, insert a missed pick before
+            it, or delete it. Nothing changes until you confirm.
+          </p>
+        )}
       </div>
-      <div className="overflow-x-auto p-2">
+      <div
+        className={`overflow-x-auto p-2 ${editing ? "bg-amber-50/60 dark:bg-amber-950/20" : ""}`}
+      >
         <table className="w-full border-collapse text-xs">
           <thead>
             <tr>
@@ -132,12 +191,24 @@ export default function DraftGrid() {
                       ? POSITION_STYLES[player.position]
                       : null;
                     return (
-                      <td key={col} className="p-0.5">
+                      <td key={col} className="p-0.5" id={`pick-cell-${pickNumber}`}>
                         {player ? (
                           <button
-                            onClick={() => openPeek(player.id)}
-                            title={`Details for ${player.name}`}
-                            className={`flex h-9 w-full items-center gap-1 rounded px-1 py-0.5 text-left leading-tight transition active:scale-[0.97] ${style!.badge}`}
+                            onClick={() =>
+                              editing
+                                ? setChosenPick(pickNumber)
+                                : openPeek(player.id)
+                            }
+                            title={
+                              editing
+                                ? `Edit pick ${pickNumber} — ${player.name}`
+                                : `Details for ${player.name}`
+                            }
+                            className={`flex h-9 w-full items-center gap-1 rounded px-1 py-0.5 text-left leading-tight transition active:scale-[0.97] ${style!.badge} ${
+                              editing
+                                ? "ring-1 ring-amber-400 hover:ring-2 dark:ring-amber-600"
+                                : ""
+                            }`}
                           >
                             <PlayerAvatar player={player} size={22} />
                             <span className="min-w-0 flex-1">
@@ -149,7 +220,12 @@ export default function DraftGrid() {
                                 {player.bye ? ` · B${player.bye}` : ""}
                               </span>
                             </span>
-                            {grade && grade.kind !== "fair" && (
+                            {editing ? (
+                              <span className="shrink-0 text-[10px] font-bold opacity-60">
+                                ✎
+                              </span>
+                            ) : null}
+                            {!editing && grade && grade.kind !== "fair" && (
                               <span
                                 className={`shrink-0 text-[10px] font-bold ${
                                   grade.kind === "steal"
@@ -167,6 +243,21 @@ export default function DraftGrid() {
                                   : `▼${Math.abs(grade.delta)}`}
                               </span>
                             )}
+                          </button>
+                        ) : isCurrent && editing ? (
+                          /* Only the next empty cell is live. The picks list is
+                             dense — pick N is index N-1 — so there is no
+                             coherent state to write into a later cell without
+                             inventing placeholder picks. Filling this one makes
+                             the following cell the next target, so catching up
+                             several picks stays a tap-pick-tap-pick run without
+                             leaving the grid. */
+                          <button
+                            onClick={() => setChosenPick(pickNumber)}
+                            title={`Record pick ${pickNumber}`}
+                            className="flex h-9 w-full items-center justify-center gap-1 rounded border border-dashed border-amber-400 bg-amber-50 px-1 py-0.5 text-[10px] font-semibold text-amber-700 transition active:scale-[0.97] hover:bg-amber-100 dark:bg-amber-950/30 dark:text-amber-300"
+                          >
+                            + add pick
                           </button>
                         ) : (
                           <div
@@ -192,6 +283,9 @@ export default function DraftGrid() {
           </tbody>
         </table>
       </div>
+      {editPick !== null && (
+        <PickEditor pickNumber={editPick} onClose={closeEditor} />
+      )}
     </section>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import type { MobileTab, View } from "@/lib/store";
 import { DraftProvider, useDraft } from "@/lib/store";
 import { SCORING_LABELS } from "@/lib/types";
 import DraftControls from "@/components/DraftControls";
@@ -14,9 +15,7 @@ import RunAlert from "@/components/RunAlert";
 import KeyboardHelp from "@/components/KeyboardHelp";
 import PositionalValue from "@/components/PositionalValue";
 import PlayerPeek from "@/components/PlayerPeek";
-
-type View = "board" | "grid" | "value";
-type MobileTab = "board" | "grid" | "value" | "target" | "queue" | "team";
+import PlayerSearch from "@/components/PlayerSearch";
 
 const MOBILE_TABS: { id: MobileTab; label: string; icon: string }[] = [
   { id: "board", label: "Board", icon: "📋" },
@@ -58,10 +57,11 @@ function MobileTabBar({
 }
 
 function Board() {
-  const { hydrated, settings } = useDraft();
+  // `view` / `mobileTab` live in the store because search steers them when it
+  // jumps to a pick (see `locatePick`).
+  const { hydrated, settings, view, setView, mobileTab, setMobileTab } =
+    useDraft();
   const [showSettings, setShowSettings] = useState(true);
-  const [view, setView] = useState<View>("board");
-  const [mobileTab, setMobileTab] = useState<MobileTab>("board");
 
   if (!hydrated) {
     return (
@@ -122,6 +122,7 @@ function Board() {
           >
             {showSettings ? "Hide" : "Settings"}
           </button>
+          <PlayerSearch />
           <KeyboardHelp />
         </div>
       </header>

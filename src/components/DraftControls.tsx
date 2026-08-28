@@ -13,6 +13,7 @@ export default function DraftControls() {
     currentPick,
     onClockTeam,
     undo,
+    canUndo,
     resetDraft,
     players,
     reloadPlayers,
@@ -115,7 +116,8 @@ export default function DraftControls() {
         </button>
         <button
           onClick={undo}
-          disabled={picks.length === 0}
+          disabled={!canUndo}
+          title="Step back through any change — picks, repairs, and resets alike"
           className="min-h-[40px] rounded-md bg-zinc-200 px-3 py-1.5 text-sm font-medium text-zinc-700 transition hover:bg-zinc-300 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
         >
           ↩ Undo
@@ -124,7 +126,9 @@ export default function DraftControls() {
           onClick={() => {
             if (
               picks.length === 0 ||
-              window.confirm("Reset the entire draft? This cannot be undone.")
+              window.confirm(
+                "Reset the entire draft? Undo (u) will bring it back.",
+              )
             ) {
               resetDraft();
             }

@@ -23,12 +23,32 @@ import { ADSO_SHEET } from "@/lib/adso";
 import { fetchPlayers } from "@/lib/adp";
 import { attachValue } from "@/lib/value";
 import { teamOnClock } from "@/lib/snake";
+import type { PickEdit } from "@/lib/edits";
+import { applyEdit } from "@/lib/edits";
 import type { QbStarter } from "@/lib/sleeper";
 import type { TeamSignal } from "@/lib/teamSignals";
 import { buildTeamSignals } from "@/lib/teamSignals";
 
+// Which panel is on screen. This lives in the store rather than in the page
+// because search needs to steer it: jumping to a pick is only useful if the
+// grid is actually the visible panel. Setting it from the click handler keeps
+// that a single synchronous update instead of a cascade of effects.
+export type View = "board" | "grid" | "value";
+export type MobileTab = View | "target" | "queue" | "team";
+
 const STORAGE_KEY = "draft-board:v2";
 const LEGACY_KEY = "draft-board:v1";
+
+// Undo depth. History is session-only and deliberately not persisted: a reload
+// starts a clean timeline rather than offering to undo into a state the user
+// has long since stopped thinking about.
+const HISTORY_LIMIT = 30;
+
+// `present` is the live draft; `past` holds prior states, newest last.
+interface Timeline {
+  present: DraftState;
+  past: DraftState[];
+}
 
 interface PersistedState {
   version: 2;
@@ -54,6 +74,7 @@ interface DraftContextValue {
   picks: DraftPick[];
   queue: string[];
   draftedIds: Set<string>;
+  pickOf: Map<string, DraftPick>; // playerId -> the pick that took them
   currentPick: number;
   onClockTeam: number; // 0-based
   draftPlayer: (playerId: string) => void;
@@ -61,7 +82,23 @@ interface DraftContextValue {
   toggleQueue: (playerId: string) => void;
   moveQueue: (playerId: string, dir: -1 | 1) => void;
   undo: () => void;
+  canUndo: boolean;
   resetDraft: () => void;
+
+  // Pick repair. Each renumbers everything behind it, which is the point:
+  // a missed pick means every later pick was credited to the wrong team.
+  replacePick: (pickNumber: number, playerId: string) => void;
+  insertPick: (pickNumber: number, playerId: string) => void;
+  removePick: (pickNumber: number) => void;
+
+  view: View; // wide-layout panel
+  setView: (v: View) => void;
+  mobileTab: MobileTab; // narrow-layout panel
+  setMobileTab: (t: MobileTab) => void;
+
+  focusPick: number | null; // grid cell to scroll to and open (transient UI)
+  locatePick: (pickNumber: number) => void;
+  clearFocusPick: () => void;
 
   sheet: ImportedSheet | null; // the sheet in effect (bundled unless imported)
   sheetMatched: number; // players enriched by the current sheet
@@ -127,7 +164,11 @@ function cloneDraft(d: DraftState): DraftState {
 export function DraftProvider({ children }: { children: React.ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
   const [settings, setSettings] = useState<LeagueSettings>(DEFAULT_SETTINGS);
-  const [draft, setDraft] = useState<DraftState>({ ...EMPTY_DRAFT });
+  const [timeline, setTimeline] = useState<Timeline>({
+    present: { ...EMPTY_DRAFT },
+    past: [],
+  });
+  const draft = timeline.present;
   const [profiles, setProfiles] = useState<LeagueProfile[]>([]);
   const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
 
@@ -139,18 +180,52 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
   const [refreshingInjuries, setRefreshingInjuries] = useState(false);
   const [qbStarters, setQbStarters] = useState<Record<string, QbStarter>>({});
   const [peekId, setPeekId] = useState<string | null>(null);
+  const [focusPick, setFocusPick] = useState<number | null>(null);
+  const [view, setView] = useState<View>("board");
+  const [mobileTab, setMobileTab] = useState<MobileTab>("board");
+
+  // Mutations that change the draft *record* go through `commit`, which pushes
+  // the previous state onto the undo stack. Returning `prev` unchanged is a
+  // no-op that records nothing, so a rejected edit doesn't burn an undo step.
+  const commit = useCallback((fn: (prev: DraftState) => DraftState) => {
+    setTimeline((cur) => {
+      const next = fn(cur.present);
+      if (next === cur.present) return cur;
+      return {
+        present: next,
+        past: [...cur.past, cur.present].slice(-HISTORY_LIMIT),
+      };
+    });
+  }, []);
+
+  // Queue order and the attached sheet aren't part of the draft record, and
+  // both are trivially reversible by hand. Keeping them off the undo stack is
+  // what stops `u` un-starring a player when you meant to take back a pick.
+  const setDraft = useCallback((fn: (prev: DraftState) => DraftState) => {
+    setTimeline((cur) => {
+      const next = fn(cur.present);
+      return next === cur.present ? cur : { ...cur, present: next };
+    });
+  }, []);
+
+  // Swap the draft out wholesale and drop the history with it — undoing across
+  // a hydration or a league switch would restore another league's picks.
+  const resetTimeline = useCallback(
+    (d: DraftState) => setTimeline({ present: d, past: [] }),
+    [],
+  );
 
   // Hydrate once, on mount.
   useEffect(() => {
     const persisted = loadPersisted();
     if (persisted) {
       setSettings(persisted.settings ?? DEFAULT_SETTINGS);
-      setDraft(persisted.draft ?? { ...EMPTY_DRAFT });
+      resetTimeline(persisted.draft ?? { ...EMPTY_DRAFT });
       setProfiles(persisted.profiles ?? []);
       setActiveProfileId(persisted.activeProfileId ?? null);
     }
     setHydrated(true);
-  }, []);
+  }, [resetTimeline]);
 
   // Keep the active profile's snapshot in sync with the working settings/draft,
   // so switching leagues never loses an in-progress draft.
@@ -254,6 +329,15 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
     [picks],
   );
 
+  // Lets any view answer "was this player taken, and where?" — which is what
+  // turns search into a way of *finding* a mis-recorded pick, not just a way
+  // of finding an available player.
+  const pickOf = useMemo(() => {
+    const m = new Map<string, DraftPick>();
+    for (const p of picks) m.set(p.playerId, p);
+    return m;
+  }, [picks]);
+
   const currentPick = picks.length + 1;
   const onClockTeam = teamOnClock(currentPick, settings.teams);
 
@@ -261,23 +345,27 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
   const teamsRef = useRef(settings.teams);
   teamsRef.current = settings.teams;
 
-  const draftPlayer = useCallback((playerId: string) => {
-    setDraft((prev) => {
-      if (prev.picks.some((p) => p.playerId === playerId)) return prev;
-      const pickNumber = prev.picks.length + 1;
-      return {
-        picks: [
-          ...prev.picks,
-          {
-            playerId,
-            pickNumber,
-            teamIndex: teamOnClock(pickNumber, teamsRef.current),
-          },
-        ],
-        queue: prev.queue.filter((id) => id !== playerId), // auto-remove
-      };
-    });
-  }, []);
+  const draftPlayer = useCallback(
+    (playerId: string) => {
+      commit((prev) => {
+        if (prev.picks.some((p) => p.playerId === playerId)) return prev;
+        const pickNumber = prev.picks.length + 1;
+        return {
+          ...prev, // `sheet` lives here too — dropping it wipes an import
+          picks: [
+            ...prev.picks,
+            {
+              playerId,
+              pickNumber,
+              teamIndex: teamOnClock(pickNumber, teamsRef.current),
+            },
+          ],
+          queue: prev.queue.filter((id) => id !== playerId), // auto-remove
+        };
+      });
+    },
+    [commit],
+  );
 
   const toggleQueue = useCallback((playerId: string) => {
     setDraft((prev) => ({
@@ -286,7 +374,7 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
         ? prev.queue.filter((id) => id !== playerId)
         : [...prev.queue, playerId],
     }));
-  }, []);
+  }, [setDraft]);
 
   const moveQueue = useCallback((playerId: string, dir: -1 | 1) => {
     setDraft((prev) => {
@@ -297,16 +385,17 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
       [next[i], next[j]] = [next[j], next[i]];
       return { ...prev, queue: next };
     });
-  }, []);
+  }, [setDraft]);
 
   // Draft the top queued player that hasn't already been taken.
   const draftFromQueue = useCallback(() => {
-    setDraft((prev) => {
+    commit((prev) => {
       const drafted = new Set(prev.picks.map((p) => p.playerId));
       const nextId = prev.queue.find((id) => !drafted.has(id));
       if (!nextId) return prev;
       const pickNumber = prev.picks.length + 1;
       return {
+        ...prev,
         picks: [
           ...prev.picks,
           {
@@ -318,29 +407,100 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
         queue: prev.queue.filter((id) => id !== nextId),
       };
     });
-  }, []);
+  }, [commit]);
 
+  // --- Pick repair ---------------------------------------------------------
+  //
+  // A board drifts from the live draft in three ways: the wrong player gets
+  // recorded, a pick that happened gets missed, or one that didn't gets
+  // entered. Undo only ever pops the tail, so it can't fix any of them without
+  // destroying every correct pick behind the mistake. These edit in place.
+  //
+  // `renumber` re-attributes everything after the splice. For an insert that
+  // shift *is* the repair: if a pick was missed, every later pick has been
+  // credited to the wrong team ever since.
+
+  // Every repair runs through the same pure `applyEdit` the preview uses, so
+  // what the user is shown before committing is exactly what they get. A null
+  // result means the edit was illegal (out of range, or it would duplicate a
+  // player); returning `prev` unchanged makes that a silent no-op.
+  const edit = useCallback(
+    (e: PickEdit) => {
+      commit((prev) => {
+        const picks = applyEdit(prev.picks, e, teamsRef.current);
+        if (!picks) return prev;
+        const taken = e.kind === "remove" ? null : e.playerId;
+        return {
+          ...prev,
+          picks,
+          queue: taken ? prev.queue.filter((id) => id !== taken) : prev.queue,
+        };
+      });
+    },
+    [commit],
+  );
+
+  const replacePick = useCallback(
+    (pickNumber: number, playerId: string) =>
+      edit({ kind: "replace", pickNumber, playerId }),
+    [edit],
+  );
+  const insertPick = useCallback(
+    (pickNumber: number, playerId: string) =>
+      edit({ kind: "insert", pickNumber, playerId }),
+    [edit],
+  );
+  const removePick = useCallback(
+    (pickNumber: number) => edit({ kind: "remove", pickNumber }),
+    [edit],
+  );
+
+  // Undo now steps back through *any* recorded action, not just the last pick,
+  // so a repair that turns out wrong costs one keystroke to take back.
   const undo = useCallback(
     () =>
-      setDraft((prev) => ({ ...prev, picks: prev.picks.slice(0, -1) })),
+      setTimeline((cur) => {
+        const prev = cur.past[cur.past.length - 1];
+        if (prev) return { present: prev, past: cur.past.slice(0, -1) };
+        // History is session-only, so a reload leaves it empty while the draft
+        // itself survives. Fall back to what undo meant before — pop the last
+        // pick — so refreshing mid-draft never strands you with no way back.
+        if (cur.present.picks.length === 0) return cur;
+        return {
+          ...cur,
+          present: { ...cur.present, picks: cur.present.picks.slice(0, -1) },
+        };
+      }),
     [],
   );
+  const canUndo = timeline.past.length > 0 || picks.length > 0;
+
   const resetDraft = useCallback(
-    () => setDraft((prev) => ({ ...prev, picks: [] })),
-    [],
+    () => commit((prev) => (prev.picks.length ? { ...prev, picks: [] } : prev)),
+    [commit],
   );
 
   const importSheet = useCallback(
     (s: ImportedSheet) => setDraft((prev) => ({ ...prev, sheet: s })),
-    [],
+    [setDraft],
   );
   const clearSheet = useCallback(
     () => setDraft((prev) => ({ ...prev, sheet: null })),
-    [],
+    [setDraft],
   );
 
   const openPeek = useCallback((playerId: string) => setPeekId(playerId), []);
   const closePeek = useCallback(() => setPeekId(null), []);
+
+  // Search hands the grid a pick to jump to, and brings the grid to the front
+  // at both breakpoints. The grid clears `focusPick` once the editor closes.
+  const locatePick = useCallback((pickNumber: number) => {
+    setPeekId(null);
+    setFocusPick(pickNumber);
+    setView("grid");
+    setMobileTab("grid");
+  }, []);
+  const clearFocusPick = useCallback(() => setFocusPick(null), []);
 
   const saveProfile = useCallback(
     (name: string) => {
@@ -375,10 +535,10 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
       const profile = profiles.find((p) => p.id === id);
       if (!profile) return;
       setSettings({ ...profile.settings });
-      setDraft(cloneDraft(profile.draft));
+      resetTimeline(cloneDraft(profile.draft));
       setActiveProfileId(id);
     },
-    [profiles],
+    [profiles, resetTimeline],
   );
 
   const deleteProfile = useCallback((id: string) => {
@@ -401,6 +561,7 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
       picks,
       queue,
       draftedIds,
+      pickOf,
       currentPick,
       onClockTeam,
       draftPlayer,
@@ -408,7 +569,18 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
       toggleQueue,
       moveQueue,
       undo,
+      canUndo,
       resetDraft,
+      replacePick,
+      insertPick,
+      removePick,
+      view,
+      setView,
+      mobileTab,
+      setMobileTab,
+      focusPick,
+      locatePick,
+      clearFocusPick,
       sheet,
       sheetMatched,
       importSheet,
@@ -436,6 +608,7 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
       picks,
       queue,
       draftedIds,
+      pickOf,
       currentPick,
       onClockTeam,
       draftPlayer,
@@ -443,7 +616,18 @@ export function DraftProvider({ children }: { children: React.ReactNode }) {
       toggleQueue,
       moveQueue,
       undo,
+      canUndo,
       resetDraft,
+      replacePick,
+      insertPick,
+      removePick,
+      view,
+      setView,
+      mobileTab,
+      setMobileTab,
+      focusPick,
+      locatePick,
+      clearFocusPick,
       sheet,
       sheetMatched,
       importSheet,

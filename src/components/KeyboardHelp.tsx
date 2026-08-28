@@ -5,12 +5,12 @@ import { useState } from "react";
 import { TEAM_SIGNAL_STYLES } from "@/lib/ui";
 
 const SHORTCUTS: [string, string][] = [
-  ["/", "Focus search"],
+  ["/", "Find any player (drafted too)"],
   ["↑ / ↓", "Move selection"],
   ["Enter", "Draft selected player"],
   ["q", "Queue / unqueue selected"],
-  ["u", "Undo last pick"],
-  ["Esc", "Leave search box"],
+  ["u", "Undo last change"],
+  ["Esc", "Close search / leave a box"],
 ];
 
 // Board markers worth explaining. The rookie ring and the team-context badges

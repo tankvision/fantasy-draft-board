@@ -339,21 +339,38 @@ export default function BigBoard() {
     return { floor: range("floor"), avg: range("avg"), ceiling: range("ceiling") };
   }, [players]);
 
-  const available = useMemo(() => {
+  // "No players match." used to be the answer to three different questions —
+  // he doesn't exist, he's filtered out, or he's already drafted — and during
+  // a live draft those need very different reactions. Count the last two so
+  // the list can say which one it is.
+  const { available, hiddenByFilter, hiddenAsDrafted } = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const list = players.filter((p) => {
-      if (draftedIds.has(p.id)) return false;
-      if (filter !== "ALL" && p.position !== filter) return false;
-      if (
-        q &&
-        !p.name.toLowerCase().includes(q) &&
-        !p.team.toLowerCase().includes(q)
-      )
-        return false;
-      return true;
-    });
+    const matchesQuery = (p: Player) =>
+      !q ||
+      p.name.toLowerCase().includes(q) ||
+      p.team.toLowerCase().includes(q);
+
+    const list: Player[] = [];
+    let byFilter = 0;
+    let asDrafted = 0;
+    for (const p of players) {
+      if (!matchesQuery(p)) continue;
+      if (draftedIds.has(p.id)) {
+        asDrafted += 1;
+        continue;
+      }
+      if (filter !== "ALL" && p.position !== filter) {
+        byFilter += 1;
+        continue;
+      }
+      list.push(p);
+    }
     if (sort === "value") list.sort((a, b) => effValue(b) - effValue(a));
-    return list;
+    return {
+      available: list,
+      hiddenByFilter: q ? byFilter : 0,
+      hiddenAsDrafted: q ? asDrafted : 0,
+    };
   }, [players, draftedIds, filter, query, sort]);
 
   const isMyPick = onClockTeam === settings.myTeamSlot - 1;
@@ -386,11 +403,6 @@ export default function BigBoard() {
         return;
       }
 
-      if (e.key === "/") {
-        e.preventDefault();
-        searchRef.current?.focus();
-        return;
-      }
       if (e.key === "u") {
         e.preventDefault();
         undo();
@@ -506,9 +518,36 @@ export default function BigBoard() {
             {error} — check your connection and try Reload in Settings.
           </p>
         )}
+        {!loading &&
+          !error &&
+          (hiddenByFilter > 0 || hiddenAsDrafted > 0) && (
+            <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+              {hiddenByFilter > 0 && (
+                <span>
+                  {hiddenByFilter} more match
+                  {hiddenByFilter === 1 ? "es" : ""} outside the {filter} filter
+                  <button
+                    onClick={() => setFilter("ALL")}
+                    className="ml-1.5 rounded bg-amber-200 px-1.5 py-0.5 font-semibold text-amber-900 dark:bg-amber-900 dark:text-amber-100"
+                  >
+                    Show all
+                  </button>
+                </span>
+              )}
+              {hiddenAsDrafted > 0 && (
+                <span>
+                  {hiddenAsDrafted} already drafted — press{" "}
+                  <kbd className="rounded bg-amber-200 px-1 font-semibold dark:bg-amber-900">
+                    /
+                  </kbd>{" "}
+                  to find them
+                </span>
+              )}
+            </div>
+          )}
         {!loading && !error && available.length === 0 && (
           <p className="p-4 text-center text-sm text-zinc-500">
-            No players match.
+            No available players match.
           </p>
         )}
         <div className="flex flex-col gap-1.5">
