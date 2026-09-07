@@ -2,7 +2,7 @@ import type { Player, Position } from "@/lib/types";
 import type { QbStarter } from "@/lib/sleeper";
 import { normalizeName } from "@/lib/names";
 import type { CoachChange } from "@/lib/teamContext";
-import { TEAM_CONTEXT, TEAM_CONTEXT_SEASON } from "@/lib/teamContext";
+import { STAFF_VERIFIED, TEAM_CONTEXT, TEAM_CONTEXT_SEASON } from "@/lib/teamContext";
 
 // Team-level draft context, combining the curated snapshot in `teamContext`
 // with what can be derived live from the player pool.
@@ -33,6 +33,11 @@ const VOLUME_SENSITIVE: Position[] = ["QB", "RB", "WR", "TE"];
 
 export interface TeamSignal {
   team: string;
+  /** The staff, whether or not it changed. */
+  headCoach?: CoachChange;
+  offCoord?: CoachChange;
+  /** The same people, but only when they are new — this is what badges read,
+      so a continuity staff can be shown without being flagged as a change. */
   newHC?: CoachChange;
   newOC?: CoachChange;
   playCaller?: "HC" | "OC";
@@ -108,6 +113,8 @@ export function buildTeamSignals(
 
     out.set(team, {
       team,
+      headCoach: ctx?.headCoach,
+      offCoord: ctx?.offCoord,
       newHC: ctx?.headCoach?.isNew ? ctx.headCoach : undefined,
       newOC: ctx?.offCoord?.isNew ? ctx.offCoord : undefined,
       playCaller: ctx?.playCaller,
@@ -167,3 +174,7 @@ export function badgesForPlayer(
     staffChange: Boolean(signal.newHC || signal.newOC),
   };
 }
+
+// Re-exported so the UI can date the staff snapshot without reaching past this
+// module into the curated file.
+export { STAFF_VERIFIED };

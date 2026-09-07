@@ -9,7 +9,8 @@ import {
   POSITION_STYLES,
 } from "@/lib/ui";
 import { assignStarters, depthChartLabel } from "@/lib/roster";
-import { badgesForPlayer } from "@/lib/teamSignals";
+import type { CoachChange } from "@/lib/teamContext";
+import { STAFF_VERIFIED, badgesForPlayer } from "@/lib/teamSignals";
 import PlayerAvatar from "@/components/PlayerAvatar";
 
 function ppg(pts: number | undefined, games: number | undefined): string | undefined {
@@ -85,6 +86,45 @@ function Section({
       </p>
       {children}
     </div>
+  );
+}
+
+// "2026-09-07" -> "Sep 7". Parsed by hand: `new Date("2026-09-07")` is UTC
+// midnight, which renders as the 6th for anyone west of Greenwich.
+function shortDate(iso: string): string {
+  const [, m, d] = iso.split("-");
+  const month = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+  ][Number(m) - 1];
+  return month ? `${month} ${Number(d)}` : iso;
+}
+
+// One line of the coaching staff. `isNew` is the fantasy-relevant bit, so it
+// gets the chip; continuity is stated plainly and left alone.
+function Staff({
+  role,
+  coach,
+  callsPlays,
+}: {
+  role: "HC" | "OC";
+  coach: CoachChange | undefined;
+  callsPlays: boolean;
+}) {
+  if (!coach) return null;
+  return (
+    <p className="flex items-center gap-1.5 text-zinc-700 dark:text-zinc-200">
+      <span className="text-zinc-400">{role}</span>
+      <span>{coach.name}</span>
+      {coach.isNew && (
+        <span className="rounded bg-violet-100 px-1 text-[10px] font-bold text-violet-700 dark:bg-violet-950 dark:text-violet-300">
+          NEW
+        </span>
+      )}
+      {callsPlays && (
+        <span className="text-xs text-zinc-400">· calls plays</span>
+      )}
+    </p>
   );
 }
 
@@ -340,28 +380,19 @@ export default function PlayerPeek() {
           {teamContext && (
             <Section title="Team context">
               <div className="flex flex-col gap-2 text-sm">
-                {teamContext.newHC && (
-                  <p className="text-zinc-700 dark:text-zinc-200">
-                    <span className="text-zinc-400">New HC</span>{" "}
-                    {teamContext.newHC.name}
-                    {teamContext.playCaller === "HC" && (
-                      <span className="ml-1 text-xs text-zinc-400">
-                        · calls plays
-                      </span>
-                    )}
-                  </p>
-                )}
-                {teamContext.newOC && (
-                  <p className="text-zinc-700 dark:text-zinc-200">
-                    <span className="text-zinc-400">New OC</span>{" "}
-                    {teamContext.newOC.name}
-                    {teamContext.playCaller === "OC" && (
-                      <span className="ml-1 text-xs text-zinc-400">
-                        · calls plays
-                      </span>
-                    )}
-                  </p>
-                )}
+                {/* The whole staff, not just the new half. "No badge" used
+                    to be ambiguous between a continuity staff and a team we
+                    had no data on; naming the incumbent settles it. */}
+                <Staff
+                  role="HC"
+                  coach={teamContext.headCoach}
+                  callsPlays={teamContext.playCaller === "HC"}
+                />
+                <Staff
+                  role="OC"
+                  coach={teamContext.offCoord}
+                  callsPlays={teamContext.playCaller === "OC"}
+                />
 
                 {teamContext.deltaPass !== undefined && (
                   <div className="grid grid-cols-2 gap-3">
@@ -420,9 +451,11 @@ export default function PlayerPeek() {
                   </p>
                 )}
 
+                {/* Dating the snapshot beats telling the reader to go check:
+                    they can see for themselves how old it is. */}
                 <p className="text-[11px] text-zinc-400">
-                  Coaching and pass-rate projections are a preseason snapshot —
-                  worth a sanity check on draft day.
+                  Staff verified {shortDate(STAFF_VERIFIED)}; pass-rate figures
+                  are a preseason projection.
                 </p>
               </div>
             </Section>
