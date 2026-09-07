@@ -12,7 +12,7 @@ import {
 } from "@/lib/ui";
 import { nextPickForTeam } from "@/lib/snake";
 import { survivalProbability } from "@/lib/projection";
-import { handcuffTargets } from "@/lib/roster";
+import { byeRiskMap, handcuffTargets, type ByeRisk } from "@/lib/roster";
 import type { PlayerBadges } from "@/lib/teamSignals";
 import { badgesForPlayer } from "@/lib/teamSignals";
 import PlayerAvatar from "@/components/PlayerAvatar";
@@ -82,6 +82,7 @@ function PlayerCard({
   showProj,
   projRanges,
   isHandcuff,
+  byeRisk,
   badges,
   onDraft,
   onQueue,
@@ -95,6 +96,7 @@ function PlayerCard({
   showProj: boolean;
   projRanges: ProjRanges;
   isHandcuff: boolean;
+  byeRisk: ByeRisk | undefined;
   badges: PlayerBadges;
   onDraft: (id: string) => void;
   onQueue: (id: string) => void;
@@ -176,6 +178,20 @@ function PlayerCard({
               {player.team}
               {player.bye ? ` · Bye ${player.bye}` : ""} · Tier {effTier(player)}
             </span>
+            {/* Sits beside the bye it refers to, not up on the name line: this
+                is a caveat on the bye week, not an attribute of the player. */}
+            {byeRisk && (
+              <span
+                className={`shrink-0 rounded px-1 text-[9px] font-bold ${
+                  byeRisk.severity === "high"
+                    ? "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300"
+                    : "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300"
+                }`}
+                title={`Drafting him puts ${byeRisk.count} of your starters on the Week ${byeRisk.week} bye`}
+              >
+                ⚠ {byeRisk.count} on bye
+              </span>
+            )}
             {/* Team context sits here rather than on the name line, which
                 already carries rookie / injury / risk / handcuff badges. */}
             {badges.lean && (
@@ -316,6 +332,17 @@ export default function BigBoard() {
       .filter((p): p is Player => Boolean(p));
     return handcuffTargets(mine, players, draftedIds);
   }, [players, playersById, picks, settings.myTeamSlot, draftedIds]);
+
+  // Bye-week clustering: what each available player would do to my starters'
+  // bye distribution. One pass for the board, same thresholds My Team uses.
+  const byeRisks = useMemo(() => {
+    const myTeamIndex = settings.myTeamSlot - 1;
+    const mine = picks
+      .filter((p) => p.teamIndex === myTeamIndex)
+      .map((p) => playersById.get(p.playerId))
+      .filter((p): p is Player => Boolean(p));
+    return byeRiskMap(mine, players, settings.roster);
+  }, [players, playersById, picks, settings.myTeamSlot, settings.roster]);
   const hasProj = useMemo(
     () => players.some((p) => p.avg !== undefined),
     [players],
@@ -577,6 +604,7 @@ export default function BigBoard() {
                   showProj={showProj}
                   projRanges={projRanges}
                   isHandcuff={hcTargets.has(p.id)}
+                  byeRisk={byeRisks.get(p.id)}
                   badges={badgesForPlayer(p, teamSignals)}
                   onDraft={draftPlayer}
                   onQueue={toggleQueue}

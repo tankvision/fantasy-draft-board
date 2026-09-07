@@ -131,6 +131,61 @@ export function byeConflicts(starters: FilledSlot[]): ByeConflict[] {
   return out.sort((a, b) => b.players.length - a.players.length);
 }
 
+export interface ByeRisk {
+  week: number;
+  count: number; // starters on that bye if you take him
+  severity: "high" | "med";
+}
+
+// Would this position still land in a starting slot? Once your lineup is full,
+// a shared bye stops mattering — that's what the bench is for — so the board
+// must not keep warning about it for the back half of the draft.
+export function wouldStart(pos: Position, needs: RosterNeed[]): boolean {
+  if (needs.some((n) => n.type === pos)) return true;
+  return FLEX_ELIGIBLE.includes(pos) && needs.some((n) => n.type === "FLEX");
+}
+
+// Prospective counterpart to `byeConflicts`. That one reports the damage after
+// the fact, in My Team; this answers "what would taking him do?" while you're
+// still choosing. Thresholds are deliberately identical, so a warning on the
+// board and a conflict in My Team can never disagree.
+export function byeRisk(
+  player: Player,
+  starters: FilledSlot[],
+  needs: RosterNeed[],
+): ByeRisk | null {
+  if (!player.bye || !wouldStart(player.position, needs)) return null;
+
+  const onBye = starters
+    .map((s) => s.player)
+    .filter((p): p is Player => p !== null && p.bye === player.bye);
+  if (onBye.length === 0) return null;
+
+  const count = onBye.length + 1;
+  const samePos =
+    onBye.filter((p) => p.position === player.position).length + 1;
+
+  if (count >= 3) return { week: player.bye, count, severity: "high" };
+  if (samePos >= 2) return { week: player.bye, count, severity: "med" };
+  return null;
+}
+
+// Bye risk for every available player, keyed by id — one pass for the whole
+// board rather than a scan per row.
+export function byeRiskMap(
+  myPlayers: Player[],
+  allPlayers: Player[],
+  roster: RosterSlots,
+): Map<string, ByeRisk> {
+  const { starters, needs } = assignStarters(myPlayers, roster);
+  const out = new Map<string, ByeRisk>();
+  for (const p of allPlayers) {
+    const risk = byeRisk(p, starters, needs);
+    if (risk) out.set(p.id, risk);
+  }
+  return out;
+}
+
 // Value multiplier for "best pick for your roster": boost positions you still
 // need to start, gently fade positions that are covered. Value-led, not
 // need-first — it nudges, it doesn't force reaches.
