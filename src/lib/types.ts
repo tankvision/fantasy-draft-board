@@ -1,5 +1,6 @@
 // Core domain types for the draft board.
 
+import { ADSO_LEAGUE } from "@/lib/adso";
 import type { ImportedSheet } from "@/lib/sheet";
 
 export type Position = "QB" | "RB" | "WR" | "TE" | "K" | "DEF";
@@ -141,22 +142,14 @@ export interface LeagueProfile {
 
 export const POSITIONS: Position[] = ["QB", "RB", "WR", "TE", "K", "DEF"];
 
-// Matches the league the bundled ADSO sheet is computed for (see adso.ts), so
-// the board's derived math agrees with the sheet's values out of the box.
-export const DEFAULT_ROSTER: RosterSlots = {
-  QB: 1,
-  RB: 2,
-  WR: 2,
-  TE: 1,
-  FLEX: 2,
-  K: 1,
-  DEF: 1,
-  BENCH: 8,
-};
+// Taken from the bundled ADSO sheet rather than restated here, so the board's
+// derived math agrees with the sheet's values out of the box and a new sheet
+// drop can't leave the defaults describing the previous league.
+export const DEFAULT_ROSTER: RosterSlots = { ...ADSO_LEAGUE.roster };
 
 export const DEFAULT_SETTINGS: LeagueSettings = {
-  teams: 10,
-  format: "half-ppr",
+  teams: ADSO_LEAGUE.teams ?? 12,
+  format: ADSO_LEAGUE.format ?? "half-ppr",
   year: new Date().getFullYear(),
   myTeamSlot: 1,
   roster: { ...DEFAULT_ROSTER },

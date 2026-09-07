@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { useDraft } from "@/lib/store";
 import { POSITIONS, type Player, type Position } from "@/lib/types";
 import { POSITION_STYLES } from "@/lib/ui";
@@ -62,7 +62,7 @@ interface Row {
 }
 
 export default function PositionalValue() {
-  const { players, draftedIds, picks, settings, queue, openPeek, sheet } =
+  const { players, draftedIds, picks, settings, queue, openPeek, sheet, updateSettings } =
     useDraft();
 
   const queued = useMemo(() => new Set(queue), [queue]);
@@ -85,6 +85,16 @@ export default function PositionalValue() {
       diffs.push(`${ADSO_LEAGUE.roster.FLEX} FLEX`);
     return diffs.length ? diffs.join(" · ") : null;
   }, [sheet, settings]);
+
+  // Adopt the bundled sheet's league wholesale. Only settings change — the
+  // in-progress draft, queue and profile all survive.
+  const matchSheetSettings = useCallback(() => {
+    updateSettings({
+      ...(ADSO_LEAGUE.teams ? { teams: ADSO_LEAGUE.teams } : {}),
+      ...(ADSO_LEAGUE.format ? { format: ADSO_LEAGUE.format } : {}),
+      roster: { ...ADSO_LEAGUE.roster },
+    });
+  }, [updateSettings]);
 
   // Player id -> 0-based team that drafted them (for the strike-out styling).
   const drafterOf = useMemo(() => {
@@ -166,10 +176,22 @@ export default function PositionalValue() {
       </div>
 
       {mismatch && (
-        <p className="border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
-          Sheet values are computed for a {mismatch} league — your settings
-          differ, so VAL and the replacement line are approximate. Re-export the
-          sheet at your settings for exact numbers.
+        <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
+          <span>
+            Sheet values are computed for a {mismatch} league — your settings
+            differ, so VAL and the replacement line are approximate. Re-export
+            the sheet at your settings for exact numbers.
+          </span>
+          {/* Settings persist per league profile, so a newly bundled sheet
+              can't reach a draft saved under the previous one. Offer the
+              one-click alignment rather than making it a manual re-entry. */}
+          <button
+            type="button"
+            onClick={matchSheetSettings}
+            className="rounded border border-amber-400 px-1.5 py-0.5 font-medium hover:bg-amber-100 dark:border-amber-700 dark:hover:bg-amber-900/40"
+          >
+            Match sheet
+          </button>
         </p>
       )}
 

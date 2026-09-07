@@ -193,6 +193,39 @@ function parseLeague(title) {
   return { teams, roster, baseline };
 }
 
+// The `Form` sheet is the workbook's input panel: a column of numbers with the
+// setting's name in the cell to its right. It is the only place bench size is
+// recorded — the title line lists starters only — so read the roster from here
+// and let the title supply the baselines.
+const FORM_SLOTS = {
+  QB: "QB",
+  RB: "RB",
+  WR: "WR",
+  TE: "TE",
+  K: "K",
+  DST: "DST",
+  BENCH: "BENCH",
+  "QB/RB/WR/TE": "SUPERFLEX",
+  "RB/WR/TE": "RB_WR_TE",
+  "RB/WR": "RB_WR",
+  "WR/TE": "WR_TE",
+};
+
+function parseForm(rows) {
+  let teams = null;
+  const roster = {};
+  for (const row of rows) {
+    for (let c = 1; c < row.length; c++) {
+      const label = row[c].trim();
+      const value = Number(row[c - 1]);
+      if (!Number.isFinite(value) || row[c - 1].trim() === "") continue;
+      if (label === "Teams") teams = value;
+      else if (FORM_SLOTS[label]) roster[FORM_SLOTS[label]] = value;
+    }
+  }
+  return { teams, roster };
+}
+
 function parseScoring(line) {
   const ppr = Number(/([\d.]+)\s*PPR\s*WR/i.exec(line)?.[1] ?? NaN);
   const format = Number.isNaN(ppr) ? null : ppr >= 1 ? "ppr" : ppr > 0 ? "half-ppr" : "standard";
@@ -227,6 +260,12 @@ if (players.length === 0) throw new Error("No players parsed — has the sheet l
 const league = parseLeague(findCell("ADSO"));
 const scoring = parseScoring(findCell("DATE:"));
 
+// The Form sheet is authoritative for roster construction (and is the only
+// source for bench size); the title line keeps its baselines.
+const form = parseForm(sheetRows(openSheet(files, "Form"), strings));
+if (form.teams) league.teams = form.teams;
+league.roster = { ...league.roster, ...form.roster };
+
 const out = {
   source: basename(file),
   sheetDate: scoring.date,
@@ -246,3 +285,19 @@ console.log(`  ${players.length} players`, byPos);
 console.log(`  league: ${league.teams} teams`, JSON.stringify(league.roster));
 console.log(`  baseline (VAL=0 rank):`, JSON.stringify(league.baseline));
 console.log(`  scoring: ${scoring.format} (${scoring.ppr} PPR), dated ${scoring.date}`);
+
+// A points-per-reception value that isn't 0, 0.5 or 1 is almost always a
+// decimal slip in the workbook's Form tab (0.05 typed for 0.5), and it silently
+// reprices every WR and pass-catching RB on the sheet. Say so loudly — the fix
+// is in the spreadsheet, not here, so a quiet extraction would ship bad values.
+const COMMON_PPR = [0, 0.5, 1];
+if (scoring.ppr !== null && !COMMON_PPR.includes(scoring.ppr)) {
+  console.warn(
+    `
+  ⚠ Unusual scoring: ${scoring.ppr} points per reception.` +
+      `
+    Check "Receiving Receptions RB/WR/TE" on the workbook's Form tab` +
+      `
+    (0.05 is a common typo for 0.5). Every VAL on the sheet depends on it.`,
+  );
+}
